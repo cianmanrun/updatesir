@@ -1,10 +1,10 @@
 # HostZero
 
-A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.
+A Solana terminal for exploring trading activity and launching Pump coins and running opt-in distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.
 
 ## Run
 
-Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open http://127.0.0.1:8080/ . Run `node --test test.cjs` with Node 22 or newer. No build step or API key is required. GitHub Pages serves the root of gh-pages. Keep .nojekyll and bump query versions in index.html on deployment.
+Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open http://127.0.0.1:8080/ . Install with `npm ci` on Node 22 or newer, then `npm test` and `npm run build`. A browser bundle is included. The tests use an isolated in-memory transport and do not send mainnet transactions. GitHub Pages serves the root of gh-pages. Keep .nojekyll and bump query versions in index.html on deployment.
 
 ## Market feed
 
@@ -30,12 +30,18 @@ Return JSON with project "HostZero" and mint equal to the configured address or 
 | rewards | symbol, amount, signature |
 | outcomes | name, delivered, repeat |
 
-### POST /v1/launches or /v1/campaigns
+## Mainnet operations
 
-Review opens a summary. If the API is configured, explicit submission sends JSON with an Idempotency-Key. Return 2xx JSON with requestId for an accepted request. Requests are intake only. Authorize independently before any privileged action. Validate all inputs and media server-side. Enforce size limits, deduplicate retries and never trust the browser as proof of identity or payment.
+1. Apply `schema.sql` followed by `operations.sql` to the same Supabase project. Use the publishable client key only. Never copy privileged credentials to Pages. Install the CLI and deploy only the scoped function with `supabase functions deploy hostzero-v1 --remote=PROJECT_REF --use-api --no-verify-jwt`. It is a public endpoint with operation-specific signature, receipt, input and rate checks. The service key is a built-in server secret. The public tables deny browser writes.
+2. Set the endpoint in `config.js` and allow its exact HTTPS and WSS origins in `index.html`. Set the private `HOSTZERO_SOLANA_RPC` secret to a dedicated **mainnet** provider for sustained capacity. The fallback providers are shared public endpoints. Verify the genesis hash on deployment and before changing providers. The application does not take custody or broadcast for the user.
+3. Connect a compatible Solana Wallet Standard wallet with mainnet sign-and-send, message signing for metadata and versioned transactions for an initial purchase. Signatures remain in the wallet. The short-lived new mint signer is generated in the user's browser. Only the browser submits transactions via the connected wallet. The function does not accept arbitrary broadcasts.
+4. Launch metadata is public as soon as the signed upload succeeds. Rejection during creation does not revoke previously published metadata. Only finalized matching Pump create_v2 receipts with matching metadata are accepted. A buy is part of creation or the entire transaction fails. Atomic launches with a buy require the [public lookup table](https://solscan.io/account/6rZuW7Kh9C5dGENPChACcyDd6vJ1KdT5XeFVEPvYb2uW). The client checks it is active and frozen and compiles only locally constructed instructions against it.
+5. A confirmed launch is also a distribution root. A campaign for an existing mint is a signed public memo binding the reviewed plan digest to its payer. This is independent of mint ownership. Sharing a link costs nothing. Joining requires a memo paid by the accepting wallet. Only the root can submit a recorded token delivery to an enrolled wallet. The server matches the campaign memo, signer, checked SPL transfer and recipient balance increase. A database uniqueness constraint prevents duplicate recorded deliveries. It cannot stop a second wallet transaction signed by the user. Always inspect pending receipts before retrying.
+6. Signed transaction references are retained for receipt verification in the browser. An operator can retry a known transaction by POSTing JSON to `/functions/v1/hostzero-v1` with `action=record`, `kind`, `mint` and `signature`, plus the exact plan for campaigns, campaign and parent for joins, or campaign and recipient for deliveries. Retrying verification never resends the transaction.
+7. Delivery follow-ups run when a visitor reads the terminal and can be checked manually from a wallet page. Positive wallet deltas, an eligible Pump or PumpSwap buy instruction, a later finalized slot and SOL debit are required for the purchase signal. Other transaction routes may be missed. This is not an exhaustive indexer. Top-account samples are collected on demand. Account counts are distinct from unique owner counts.
+8. The seven signals are deterministic analytics. Campaign ranking can use accepted invitations. Budget percentages do not grant authority over funds. Automated targeting, reward collection, payouts and comprehensive historical indexing require separate services and authorizations. The optional dashboard projection below is for externally verified observations only.
 
-Common fields are name, audience, date and image. A launch includes symbol, description, website, X, Telegram, pair, buy, priority and distribution. An optional image is a data URL. For campaigns name is the mint, with sol, share, unit, rate and attribution. HTML form numbers arrive as strings. Drafts are unencrypted in browser storage. The client does not manage keys or sign, pay, deploy, or distribute tokens. No backend is included.
-
+Run a mainnet acceptance test with a funded operator and a separate accepting wallet before a public rollout. Inspect the signed metadata, simulation, network fee, optional order, launch receipt, invitation, delivery and final balances. Keep QA receipts out of production. No automated test issues a token or transfers funds.
 
 ## Live configuration and delivery feed
 
@@ -59,8 +65,8 @@ For the live read model, have a trusted indexer upsert the dashboard object abov
 | Archive and infected | Use the header count, Infections tab or `#/archive/infected`. Find a wallet, filter outcomes, inspect the proof and export records. |
 | Wallet, web and trades | Inspect delivery context, follow-up activity and observed fills. No unrelated market discovery. |
 | Holders and history | Explore indexed balances, reward receipts and time series. |
-| Training | Compare campaign results once supplied by the indexer. |
-| Launchpad and campaigns | Prepare, review and export requests. Publishing requires an intake API and an authorized executor. |
+| Training | Compare observed repeat purchases and recorded delivery outcomes. |
+| Launchpad and campaigns | Review, preflight, sign and track finalized Pump launches, campaign registrations, opt-ins and token deliveries. |
 | How it works, self-portrait, docs and policies | Explain the experiment, its data sources and counting rules. |
 
 No external launch registry, historical agent logs or other tokens are carried over.

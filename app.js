@@ -76,20 +76,15 @@ function applyConfig(row){
  logState.q='';logState.filter='all';logState.page=0;
  cycle++;Object.assign(state,{list:[],record:null,error:'',busy:false,updated:0,index:0});
  filters.query='';filters.side='all';filters.web=null;filters.multi=false;
- primary='price';
+ sourceRecord=null;snapshot=null;state.record=merged();primary='price';
  if(!['ads','launch'].includes(view)||part==='all')render();
  if(next)pull()
 }
 function receive(payload){
  const data=HZ.dashboard(payload,cfg.mint);
  if(!data&&payload)return;
- if(!state.record&&!data)return;
- state.record=data;
- if(['launch','ads'].includes(view)&&part!=='all'||['docs','how','privacy','terms'].includes(view))return;
- if(view==='infections'||view==='archive'&&part==='infected'){refreshLedger?.();return}
- if(['holders','archive','pad','ads'].includes(view)){
-  if(!page.querySelector('input:focus,select:focus'))render();
- }else update()
+ if(!sourceRecord&&!data)return;
+ sourceRecord=data;state.record=merged();refreshViews();
 }
 function infectionRows(){
  return HZ.infections(state.record?.events||[],cfg.mint)
@@ -143,7 +138,18 @@ function wallet(){
  <section><h2>Outcome</h2>${hit?outcomeLabel(hit):'—'}${hit?.outcome==='bought'?' · '+ext('https://solscan.io/tx/'+hit.purchaseSignature,'purchase proof'):''} · ${num(children.length)} confirmed children</section></div>
  <h2>Branch</h2><p>${hit?.accepted===true&&HZ.mint(hit.parent)?walletLink(hit.parent)+' → ':''}<b>${short(part)}</b> ${children.length?' → '+children.map(c=>walletLink(c.wallet)).join(' · '):''}</p>
  <h2>Events</h2>${table(['event','generation','agent','transaction'],events.map(r=>[esc(r.kind),esc(r.generation??'—'),esc(r.agent||'—'),receipt(r)]))}
- <h2>Recent swaps</h2>${ledgerRows(swaps)}<p>${link('infections','all infections')} · ${link('web/'+part,'wallet map')}</p></div>`
+ ${hit&&book.some(x=>x.signature===hit.signature)?'<h2>Check subsequent activity</h2><div class="actions"><input id="later" aria-label="Purchase signature" placeholder="optional Pump buy signature"><button id="verifybuy">check finalized balance & proof</button></div><p id="follow-result" role="status"></p>':''}
+ <h2>Recent swaps</h2>${ledgerRows(swaps)}<p>${link('infections','all infections')} · ${link('web/'+part,'wallet map')}</p></div>`;
+ if($('#verifybuy'))$('#verifybuy').onclick=async()=>{
+  const output=$('#follow-result'),purchase=$('#later').value.trim();
+  output.textContent='Checking finalized records…';
+  try{
+   const sdk=await chain();
+   const obs=await sdk.api({action:'follow',delivery:hit.signature,purchase:purchase||undefined});
+   await loadBook();
+   if($('#follow-result'))$('#follow-result').textContent='Balance checked at slot '+num(obs.slot)+(obs.purchase?' · purchase verified.':'.')
+  }catch(e){output.textContent=failure(e)}
+ }
 }
 function infectionFeed(){
  const list=infectionRows();
@@ -190,7 +196,7 @@ function header(){
  const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
  const right=[['trades','trades'],['web','web'],['archive','archive'],['training','training']];
  const nav=[['','terminal'],['infections','infections'],['holders','holders'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
- const sec=({w:'infections',pad:'launch',terms:'docs',privacy:'docs'})[view];
+ const sec=({c:'ads',w:'infections',pad:'launch',terms:'docs',privacy:'docs'})[view];
  const section=typeof sec==='string'?sec:(nav.find(x=>x[0]===view)?.[0]||'');
  const group=({infections:[['infections','all infections'],['archive','event archive'],['training','results'],['web','wallet map']],launch:[['launch','+ launch a coin'],['pad','all coins'],['launch/drafts','my drafts']],ads:[['ads','+ run a campaign'],['ads/all','all campaigns'],['ads/drafts','my plans']],docs:[['docs','docs'],['terms','terms'],['privacy','privacy']],holders:[['holders','holders'],['holders/chart','growth'],['holders/lookup','wallet lookup']]})[section];
  const key=view+((['ads','launch','holders'].includes(view)&&part)?'/'+(part==='edit'?'drafts':part):'');
@@ -225,7 +231,7 @@ async function pull(){
   const m=focused();
   const response=await HZ.pub('pools/'+m.pool+'/trades');
   if(token!==cycle)return;
-  m.rows=HZ.parse(response.data,m);state.error='';
+  m.rows=HZ.parse(response.data,m);state.error='';state.record=merged();observe();
  }catch{if(token===cycle)state.error='HostZero feed delayed. Retrying automatically.'}
  finally{if(token!==cycle)return;state.busy=false;if(HZ.mint(cfg.mint)){header();update()}}
 }
@@ -390,7 +396,7 @@ function home(){
  <header><div><div class="big inf1">${link('infections',num(hits.length)+' wallets infected','headline')} with HostZero</div>
  <div class="inf2 d">creator rewards: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch · <b>${count('bought')}</b> bought more</div>
  <p class="d">One wallet. How far can it spread? Follow each delivery, purchase and invitation. ${link('how','how it works')}</p></div>
- <div class="price"><span>one infection　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>confirmed hosts　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
+ <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
  <div class="key d"><b>HostZero signals</b> · 5s windows　<em>◆</em> confirmed delivery　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
  <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> coordinator <em>network</em></div>
@@ -502,24 +508,254 @@ function drafts(type){
  $$('[data-dl]').forEach(el=>el.onclick=()=>download('HostZero-'+type,plans[el.dataset.dl]));
  $$('[data-del]').forEach(el=>el.onclick=()=>{if(confirm('Delete this draft from this browser?')){plans.splice(+el.dataset.del,1);save(type,plans);render()}});
 }
-function review(key,row){
+let loading,who='',book=[],snapshot=null,registryError='',reading=false,repeatRead=false,sourceRecord=null;
+const localKey='hostzero.v1.pending';
+function chain(){
+ if(window.HostChain)return Promise.resolve(window.HostChain);
+ if(loading)return loading;
+ loading=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');script.src='chain.js?v=hz9';
+  script.onload=()=>window.HostChain?resolve(window.HostChain):reject(Error('Wallet module unavailable.'));
+  script.onerror=()=>{loading=null;reject(Error('Unable to load wallet tools. Retry.'))};
+  document.head.append(script)
+ });
+ return loading
+}
+function session(){
+ who=window.HostChain?.address()||'';
+ $('#wallet').textContent=who?short(who)+' / disconnect':'connect wallet';
+ if(view==='c')render()
+}
+window.addEventListener('hzwallet',session);
+function popup(){
  const box=document.createElement('dialog');box.className='review';document.body.append(box);
- box.innerHTML=`<div class="cap"><b>Review / ${key==='launch'?'launch':'campaign'}</b><button class="e">close</button></div>
- ${table([],Object.entries(row).filter(([k])=>k!=='image').map(([k,v])=>[esc(k),esc(v)||'—']))}
- <p role="status">${cfg.api?'Submit this package for review. No transaction will be signed.':'Submission service is not connected. Export the complete package or keep it in my drafts.'}</p>
- <div class="actions"><button data-download>export JSON</button>${cfg.api?'<button class="act" data-send>submit request</button>':''}</div>`;
- box.querySelector('button').onclick=()=>box.close();box.onclose=()=>box.remove();
- stop.push(()=>box.remove());box.showModal();
- box.querySelector('[data-download]').onclick=()=>download('HostZero-'+key,row);
- const send=box.querySelector('[data-send]'),msg=box.querySelector('[role=status]'),id=crypto.randomUUID();
- if(send)send.onclick=async()=>{
-  send.disabled=true;msg.textContent='Submitting…';
+ box.innerHTML='<div class="cap"><b>HostZero / Solana mainnet</b><button class="e">close</button></div><article></article><p role="status"></p>';
+ box.querySelector('button').onclick=()=>box.close();box.onclose=()=>box.remove();box.showModal();
+ return [box,box.querySelector('article'),box.querySelector('[role=status]')]
+}
+function failure(e){
+ if(/^Preflight rejected/i.test(e?.message||''))return /InvalidAccountForFee|AccountNotFound|InsufficientFundsForFee/.test(e.message)?'Your wallet needs SOL for mainnet fees. No transaction was submitted.':e.message;
+ return /reject|cancel|declin|denied/i.test(e?.message)?'Wallet declined the request. Check your wallet history before retrying.':(e?.message||'Request failed. Check your network and try again.').slice(0,250)
+}
+async function picker(done){
+ const [box,body,msg]=popup();msg.textContent='Checking installed wallets…';
+ try{
+  const sdk=await chain(),ws=sdk.wallets();msg.textContent='';
+  body.innerHTML=ws.length?'<p>Choose a wallet. Connecting does not authorize a payment.</p>':'<p>No compatible Solana wallet detected. Open this page in your wallet browser or enable a browser extension, then try again.</p>'+ext('https://phantom.com/','Phantom')+' · '+ext('https://solflare.com/','Solflare');
+  for(const w of ws){
+   const btn=document.createElement('button');btn.className='hz-wallet';btn.textContent=w.name;body.append(btn);
+   btn.onclick=async()=>{
+    const buttons=body.querySelectorAll('button');buttons.forEach(x=>x.disabled=true);
+    try{msg.textContent='Confirm in your wallet.';await sdk.connect(w);session();box.close();done?.()}
+    catch(e){msg.textContent=failure(e);buttons.forEach(x=>x.disabled=false)}
+   }
+  }
+ }catch(e){msg.textContent=failure(e)}
+}
+$('#wallet').onclick=async()=>{if(!who)return picker();try{await window.HostChain.disconnect()}finally{session()}};
+function queued(){try{return JSON.parse(localStorage.getItem(localKey)||'[]').filter(r=>HZ.sig(r.signature))}catch{return []}}
+function remember(row,keep){
+ const list=queued().filter(r=>r.signature!==row.signature);if(keep)list.push(row);
+ try{localStorage.setItem(localKey,JSON.stringify(list))}catch{}
+}
+async function finalize(proof,body,msg){
+ const sdk=await chain();
+ body.innerHTML=`<p>Mainnet transaction · ${ext('https://solscan.io/tx/'+proof.signature,'view receipt')}</p><p>${esc(proof.signature)}</p>`;
+ remember(proof,true);
+ for(let i=0;i<16;i++){
+  msg.textContent='Waiting for finality. Do not submit a second transaction.';
   try{
-   const r=await fetch(cfg.api+'/v1/'+(key==='launch'?'launches':'campaigns'),{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':id},body:JSON.stringify(row),signal:AbortSignal.timeout(15000)});
-   const response=await r.json();if(!r.ok||!response.requestId)throw Error();
-   msg.textContent='Request received · '+response.requestId;
-  }catch{msg.textContent='No confirmation. Retry this request or export the package.';send.disabled=false}
+   const r=await sdk.api({action:'record',...proof});remember(proof,false);
+   msg.textContent='Finalized and recorded.';
+   body.innerHTML+=`<p>${link('c/'+r.campaign,'open campaign')} · ${ext('https://solscan.io/token/'+r.mint,'token')}</p>`;
+   body.querySelector('a[href^="#"]').onclick=()=>body.closest('dialog').close();
+   await loadBook();return
+  }catch(e){
+   if(e.status===202&&i<15){await new Promise(r=>setTimeout(r,2700));continue}
+   msg.textContent=failure(e);const retry=document.createElement('button');retry.textContent='check receipt again';
+   retry.onclick=()=>finalize(proof,body,msg);body.append(retry);return
+  }
  }
+}
+function pending(){
+ const rows=queued();if(!rows.length)return;
+ const slot=document.createElement('div');slot.className='actions';page.prepend(slot);
+ for(const proof of rows){
+  const btn=document.createElement('button');btn.textContent='check '+proof.kind+' · '+short(proof.signature);
+  btn.onclick=()=>{const [,body,msg]=popup();finalize(proof,body,msg)};slot.append(btn)
+ }
+}
+function review(key,row){
+ const kind=key==='ads'?'campaign':key;
+ const [box,body,msg]=popup();
+ const notes={launch:'The metadata approval publishes your artwork and description. A separate transaction creates the Pump coin and executes the initial buy. The creator keeps fee rights. Network fees and account rent are extra.',campaign:'Your plan becomes public. This signed memo registers the campaign. Your SOL budget remains in your wallet. Approve each delivery separately.',join:'Accept this invitation on Solana. Your address and inviter will be public. You pay a network fee. No token approval is requested.',delivery:'Send the selected tokens to the enrolled recipient. Creating their token account may require additional SOL.'};
+ body.innerHTML=`<h2>${kind}</h2>${table([],Object.entries(row).filter(([k])=>k!=='image').map(([k,v])=>[esc(k),esc(v)||'—']))}
+ <p>${notes[kind]}</p><div class="actions"><button data-download>export JSON</button><button class="act" data-send></button></div>`;
+ body.querySelector('[data-download]').onclick=()=>download('HostZero-'+kind,row);
+ const go=body.querySelector('[data-send]');let prepared=null;
+ function label(){go.textContent=!who?'connect wallet':kind==='launch'?'publish metadata & check costs':'check costs'}
+ label();
+ go.onclick=async()=>{
+  if(!who){picker(label);return}
+  go.disabled=true;
+  try{
+   const sdk=await chain();
+   if(!box.open)return;
+   if(!prepared){
+    msg.textContent='Checking mainnet…';
+    prepared=await sdk.prepare(kind,row,t=>msg.textContent=t);
+    msg.textContent=(kind==='launch'?'New mint '+prepared.proof.mint+' · ':'')+'Wallet '+prepared.wallet+' · network fee '+prepared.fee/1e9+' SOL'+(prepared.debit===null?'':' · estimated total SOL debit '+prepared.debit/1e9+' SOL')+'. Verify amounts in your wallet.';
+    go.textContent='sign & send on mainnet';go.disabled=false;return
+   }
+   msg.textContent='Confirm the transaction in your wallet.';
+   const proof=await prepared.send();
+   await finalize(proof,body,msg)
+  }catch(e){msg.textContent=failure(e);prepared=null;label();go.disabled=false}
+ }
+}
+const observedAt=new Map();
+async function observe(){
+ if(!cfg.mint||document.hidden)return;
+ const rows=all(),batch=[];
+ for(const r of book){
+  if(r.kind!=='delivery'||r.mint!==cfg.mint)continue;
+  const obs=r.hz_followup;
+  const buy=!obs?.purchase&&rows.find(t=>t.buy&&t.wallet===r.recipient&&t.time>Date.parse(r.block_time));
+  if(!buy&&obs&&Date.now()-Date.parse(obs.observed_at)<180000)continue;
+  const key=r.signature+(buy?.signature||'');
+  if(Date.now()-(observedAt.get(key)||0)<120000)continue;
+  observedAt.set(key,Date.now());
+  batch.push({action:'follow',delivery:r.signature,purchase:buy?.signature||undefined});
+  if(batch.length>=3)break
+ }
+ if(batch.length){
+  const sdk=await chain().catch(()=>null);if(!sdk)return;
+  const done=await Promise.allSettled(batch.map(r=>sdk.api(r)));
+  if(done.some(v=>v.status==='fulfilled'))loadBook()
+ }
+}
+function merged(){
+ const official=cfg.mint,base=sourceRecord||{},allEvents=[...(base.events||[])];
+ const launches=[...(base.launches||[])],campaigns=[...(base.campaigns||[])],decisions=[...(base.decisions||[])];
+ const groups=new Map();
+ for(const r of book){
+  if(!groups.has(r.campaign))groups.set(r.campaign,[]);
+  groups.get(r.campaign).push(r);
+  if(r.mint!==official)continue;
+  const time=r.block_time,common={project:'HostZero',mint:r.mint,wallet:r.recipient||r.signer,parent:r.parent,generation:r.generation,signature:r.signature,kind:r.kind,time,finalized:true};
+  if(r.kind==='join')decisions.push({...common,agent:'HZ.0',reason:'Joined through a signed invitation.'});
+  if(r.kind==='delivery'){
+   const observed=r.hz_followup;
+   Object.assign(common,{accepted:true,acceptanceSignature:r.metadata.acceptance,agent:'HZ.0',reason:'Recipient accepted a campaign invitation.',purchaseSignature:observed?.purchase,purchaseTime:observed?.bought_at,balance:observed?Number(observed.balance):undefined})
+  }
+  if(!allEvents.some(e=>e.signature===r.signature))allEvents.push(common)
+ }
+ const outcomes=[...(base.outcomes||[])];
+ for(const r of book.filter(r=>['launch','campaign'].includes(r.kind))){
+  const list=groups.get(r.campaign),members=list.filter(x=>x.kind==='join'),sent=list.filter(x=>x.kind==='delivery');
+  const row={...r.metadata,project:'HostZero',signature:r.signature,mint:r.mint,root:r.signer,hosts:members.length,depth:Math.max(0,...members.map(x=>x.generation)),status:'confirmed',local:true};
+  if(r.kind==='launch')launches.push(row);
+  campaigns.push(row);
+  outcomes.push({name:row.name,delivered:sent.length,repeat:r.mint===official?sent.filter(x=>allEvents.some(y=>y.signature===x.signature&&y.purchaseSignature)).length:'—'})
+ }
+ const metrics={...base.metrics};
+ if(official&&book.some(r=>r.mint===official)){
+  const sends=book.filter(r=>r.mint===official&&r.kind==='delivery');
+  metrics.hosts??=new Set(book.filter(r=>r.mint===official&&r.kind==='join').map(r=>r.signer)).size;
+  if(sends.length)metrics.costSol??=sol(sends.reduce((sum,r)=>sum+Number(r.metadata.fee),0)/1e9/sends.length)
+ }
+ return {...base,events:allEvents,launches,campaigns,decisions,outcomes,metrics}
+}
+async function loadBook(){
+ if(reading){repeatRead=true;return}
+ reading=true;
+ try{
+  const next=[];
+  for(let skip=0;;skip+=500){
+   const r=await fetch(cfg.endpoint+'/rest/v1/hz_receipts?select=*,hz_followup(*)&order=created_at.desc,signature.desc&limit=500&offset='+skip,{headers:{apikey:cfg.reader},cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(!r.ok)throw Error('Registry unavailable');
+   const rows=await r.json();next.push(...rows);if(rows.length<500)break
+  }
+  if(!registryError&&JSON.stringify(book)===JSON.stringify(next)){observe();if(view==='c'&&!book.length){reading=false;render()}return}
+  book=next;registryError='';state.record=merged();refreshViews();observe()
+ }catch{registryError='Receipt service unavailable. Retrying automatically.';if(['c','pad','ads'].includes(view)&&!$('#plan'))render()}
+ finally{reading=false;if(repeatRead){repeatRead=false;loadBook()}}
+}
+function refreshViews(){
+ if(['launch','ads'].includes(view)&&part!=='all'||['docs','how','privacy','terms'].includes(view))return;
+ if(view==='infections'||view==='archive'&&part==='infected'){refreshLedger?.();return}
+ if(['c','holders','archive','pad','ads'].includes(view)){
+  if(!page.querySelector('input:focus,select:focus'))render();
+ }else update()
+}
+function detail(){
+ const r=book.find(r=>r.signature===part&&['launch','campaign'].includes(r.kind));
+ if(!r){page.innerHTML='<p>'+esc(registryError||(reading?'Loading campaign…':'No campaign loaded for this receipt.'))+' '+link('ads/all','all campaigns')+'</p>';return}
+ const members=book.filter(x=>x.campaign===part&&x.kind==='join');
+ const delivered=book.filter(x=>x.campaign===part&&x.kind==='delivery');
+ const member=members.find(m=>m.signer===who);
+ const inviter=HZ.mint(sub)?sub:r.signer,root=r.signer;
+ if(sub&&(!HZ.mint(sub)||inviter!==root&&!members.some(m=>m.signer===inviter))){page.innerHTML='<p>Invalid inviter. '+link('c/'+part,'open root campaign')+'</p>';return}
+ const plan={mint:r.mint,campaign:r.signature,root};
+ const share=location.href.split('#')[0]+'#/c/'+part+'/'+(member?who:root);
+ const able=who===root;
+ const connections=new Map(),queued=new Map(delivered.map(d=>[d.recipient,d]));
+ for(const m of members)connections.set(m.parent,1+(connections.get(m.parent)||0));
+ const ranked=r.metadata.attribution==='activity signals'||r.metadata.priority==='accepted invitations';
+ members.sort((a,b)=>Number(queued.has(a.signer))-Number(queued.has(b.signer))||(ranked?(connections.get(b.signer)||0)-(connections.get(a.signer)||0):0)||a.slot-b.slot);
+ 
+ page.innerHTML=`<div class="arch"><div class="big">${artwork(r)}${esc(r.metadata.name)} · <em>${members.length} joined</em></div>
+ <div class="hz-split"><div class="detail">
+ <h2>${r.kind==='launch'?'Pump launch':'Distribution campaign'}</h2>
+ ${r.kind==='launch'?ext('https://pump.fun/coin/'+r.mint,'open on pump.fun')+' · ':''}${ext('https://solscan.io/tx/'+part,'root receipt')}
+ <p>mint · ${addr(r.mint)}　root · ${addr(root)}</p>
+ <p>${esc(r.metadata.audience||'Open by invitation.')}</p>
+ ${r.kind==='campaign'?`<p>Planned budget · ${esc(r.metadata.budget)} SOL　distribution · ${esc(r.metadata.share)}%</p>`:''}
+ <p>Each person accepts a public invitation. Only the campaign root can send a recorded delivery.</p></div>
+ <div class="detail"><h2>${able?'Root wallet':member?'Joined · generation '+member.generation:'Invited by '+short(inviter)}</h2>
+ ${able||member?'':`<button id="join" class="act">accept invitation</button>`}
+ <p>Invitation link · ${member?'your branch':'root'}</p><input readonly id="invite" aria-label="Invitation link" value="${esc(share)}"><button id="copyLink">copy link</button>
+ <p>${delivered.length} confirmed deliveries · ${members.length-delivered.length} waiting</p></div></div>
+ <h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
+ ${table(['wallet','parent','generation','children','joined UTC','delivery'],members.map((x,i)=>{
+ const sent=queued.get(x.signer);
+ return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+sent.signature,esc(Number(sent.metadata.raw)/10**sent.metadata.decimals)+' tokens'):able?`<button data-give="${i}">deliver</button>`:'pending']
+ }))}${members.length?'':'<p>Share an invitation to start a branch.</p>'}</div>`;
+ $('#copyLink').onclick=async()=>{try{await navigator.clipboard.writeText(share);$('#copyLink').textContent='copied'}catch{$('#invite').select()}};
+ if($('#join'))$('#join').onclick=()=>review('join',{...plan,parent:inviter});
+ $$('[data-give]').forEach(b=>b.onclick=()=>{
+  const recipient=members[+b.dataset.give].signer;
+  const [box,body]=popup();
+  body.innerHTML=`<p>Send tokens to ${recipient}</p><form><label>Token amount<input required name="amount" inputmode="decimal"></label><p><button>review delivery</button></p></form>`;
+  body.querySelector('form').onsubmit=e=>{e.preventDefault();const amount=e.target.elements.amount.value.trim();box.close();review('delivery',{...plan,recipient,amount})}
+ })
+}
+async function lookupHolders(wallet){
+ const mint=cfg.mint;if(!mint)return;
+ const report=$('#owner-result');if(!report)return;
+ report.textContent='Reading finalized accounts…';
+ try{
+  const d=await (await chain()).api({action:'holders',wallet});
+  if(d.mint!==cfg.mint||!report.isConnected)return;
+  if(wallet){
+   report.innerHTML='Slot '+num(d.slot)+(d.accounts.length?table(['token account','balance'],d.accounts.map(a=>[addr(a.address),esc(a.amount)])):' · no token accounts for this mint.');return
+  }
+  snapshot=d.history;const latest=snapshot[0];
+  if(!latest){report.textContent='No token accounts found.';return}
+  report.innerHTML=`<p>Largest token accounts · finalized slot ${num(latest.slot)} · ${stamp(Date.parse(latest.created_at))} UTC</p>`+table(['owner','account','balance','share of supply'],latest.rows.map(x=>[addr(x.wallet),addr(x.account),esc(x.balance),x.share==null?'—':num(x.share)+'%']));
+  if(part==='chart')report.innerHTML+=table(['sample UTC','accounts','combined supply share'],snapshot.map(s=>[stamp(Date.parse(s.created_at)),s.rows.length,num(s.rows.reduce((n,a)=>n+(a.share||0),0))+'%']))
+ }catch(e){report.textContent=failure(e)}
+}
+function holderTools(){
+ const section=document.createElement('section');section.className='holder-read';
+ section.innerHTML=`<h2>Mainnet balances</h2><p>Inspect a wallet or the 20 largest token accounts. An owner may have several accounts. Pools can also hold tokens.</p>
+ <div class="actions"><input id="owner-address" placeholder="Solana wallet" aria-label="Solana wallet"><button id="owner-go">check wallet</button><button id="top-go">largest accounts</button></div>
+ <div id="owner-result" role="status"></div>`;
+ page.prepend(section);
+ if(!cfg.mint){$('#owner-result').textContent='Official mint required for account lookup.';$('#top-go').disabled=$('#owner-go').disabled=true;return}
+ $('#owner-go').onclick=()=>{const w=$('#owner-address').value.trim();if(HZ.mint(w))lookupHolders(w);else $('#owner-result').textContent='Enter a Solana address.'};
+ $('#top-go').onclick=()=>lookupHolders();
+ if(part!=='lookup')lookupHolders()
 }
 function wireForm(key,update){
  const form=$('#plan'),plans=read(key),i=part==='edit'?Number(sub):-1,existing=plans[i];
@@ -536,6 +772,7 @@ function wireForm(key,update){
   try{
    const row={...values(),date:new Date().toISOString(),image:await readFile()};
    if(key==='ads'&&!HZ.mint(row.name)){msg.textContent='Check the mint address.';return}
+   if(ev.submitter?.value==='review'&&key==='launch'&&!row.image){msg.textContent='Select artwork before publishing.';return}
    if(!row.name.trim()){msg.textContent='Enter a name or address.';return}
    if(ev.submitter?.value==='review'){review(key,row);return}
    if(ev.submitter?.value==='export'){download('HostZero-'+key,row);msg.textContent='Draft exported.';return}
@@ -545,8 +782,8 @@ function wireForm(key,update){
   }catch{msg.textContent='Cannot save here. Try exporting the draft instead.'}
  }
 }
-const actions=`<div class="actions"><button class="act" type="submit" value="review">review</button><button type="submit" value="save">save draft</button><button type="submit" value="export">export JSON</button></div><span id="status" role="status"></span>`;
-const target=`<label>who should the agents look for?<textarea name="audience" maxlength="480" rows="3" placeholder="people who return to a token on different days"></textarea></label>`;
+const actions=`<div class="actions"><button class="act" type="submit" value="review">review on mainnet</button><button type="submit" value="save">save draft</button><button type="submit" value="export">export JSON</button></div><span id="status" role="status"></span>`;
+const target=`<label>who should join this campaign?<textarea name="audience" maxlength="480" rows="3" placeholder="people who return to a token on different days"></textarea></label>`;
 function launch(){
  page.innerHTML=`<div><div class="big">Launch a coin with its own <em>infection tree</em></div>
  <div class="launch">
@@ -556,22 +793,23 @@ function launch(){
  <label class="hz-file">artwork · up to 1 MB<input name="art" type="file" accept="image/png,image/webp,image/jpeg"><span id="art-label">choose artwork</span></label>
  <label>description<textarea name="description" rows="2" maxlength="500" placeholder="what brings this community together?"></textarea></label>
  <div class="fields">${['website','X','Telegram'].map(k=>`<label>${k}<input type="url" pattern="https://.+" name="${k}" placeholder="https://"></label>`).join('')}</div>
- <div class="fields"><label>pair<select name="pair"><option>SOL</option><option>USDC</option></select></label><label>first buy · SOL<input type="number" name="buy" value="0" min="0" max="100000" step="0.001"></label></div></div>
+ <div class="fields"><label>pair<select name="pair"><option>SOL</option><option>USDC</option></select></label><label>first buy · <span id="quote">SOL</span><input type="number" name="buy" value="0" min="0" max="100000" step="0.001"></label></div></div>
  <div class="lp"><div class="token-view"><img hidden id="image" alt="Selected artwork"><b id="ticker"></b></div>
  <div id="descr"></div><p class="d">target audience</p><b id="aud"></b><p class="d">planned pair / initial purchase</p><span id="size"></span>
  <p class="d">distribution priority</p><select name="priority"><option>shared interests</option><option>returning buyers</option><option>new buyers</option><option>accepted invitations</option></select>
- <p class="d">contact budget · <output id="prop">80%</output></p><input type="range" min="0" max="100" value="80" name="distribution" aria-label="distribution share"><div class="allocation"><i></i></div><p class="d">red · distribution　white · operating reserve</p><p>Review the mint details and the audience before submission.</p>${actions}
+ <p class="d">contact budget · <output id="prop">80%</output></p><input type="range" min="0" max="100" value="80" name="distribution" aria-label="distribution share"><div class="allocation"><i></i></div><p class="d">red · distribution　white · operating reserve</p><p>The percentage is a budget target. No fee rights are reassigned. You approve each transfer separately.</p>${actions}
  <p class="d agree">Read the ${link('terms/launch','launch terms')} and ${link('privacy/browser','storage policy')}.</p></div></form></section>
  <section class="lbox"><div class="lh2"><b>2</b><span>already have a token?</span></div><div class="way2"><p>Start with an existing Solana mint and a description of the people you want to reach.</p>
  <ol><li>Set a budget and estimate the cost per contact.</li><li>Choose how to track participation across generations.</li><li>Review the distribution plan and its operating budget.</li></ol>
- <p>${link('ads','create a campaign plan')}</p><hr><p class="d">How a distribution would work</p>
- <p>Creator rewards could fund the next round. The project would pay the costs. Hosts would not grant access to their wallets.</p>
+ <p>${link('ads','create a campaign plan')}</p><hr><p class="d">After registration</p>
+ <p>Share the invitation link. Wallets opt in on Solana. The root reviews each token transfer and pays its network fees. No automatic spending permission is granted.</p>
  <p>${link('docs/money','funding rules')} · ${link('pad','all coins')}</p></div></section></div></div>`;
  let url;stop.push(()=>{if(url)URL.revokeObjectURL(url)});
  wireForm('launch',v=>{
+  $('#quote').textContent=v.pair;
   $('#prop').value=v.distribution+'%';$('.allocation i').style.width=v.distribution+'%';
   $('#ticker').textContent='$'+(v.symbol||'TICKER').toUpperCase()+' · '+(v.name||'coin name');
-  $('#descr').textContent=v.description;$('#aud').textContent=v.audience||'No preference';$('#size').textContent=v.pair+' / '+v.buy+' SOL';
+  $('#descr').textContent=v.description;$('#aud').textContent=v.audience||'No preference';$('#size').textContent=v.pair+' / '+v.buy+' '+v.pair;
   const input=$('[name=art]'),f=input.files[0],img=$('#image');
   const valid=!f||(f.size<=1048576&&['image/png','image/webp','image/jpeg'].includes(f.type));
   $('#art-label').textContent=f?.name||(part==='edit'&&read('launch')[+sub]?.image?'replace artwork':'choose artwork');
@@ -594,7 +832,7 @@ function campaign(){
  <p class="d">Editable assumptions. Include token value, account creation and network costs.</p></section>
  <section><h3><u>3</u> expected participation</h3><div class="big" id="reach"></div>
  <label>activation rate · %<input type="number" min="0" max="100" value="10" name="rate" required></label>
- <label>attribution<select name="attribution"><option>accepted invitations</option><option>AI-selected branches</option></select></label>
+ <label>attribution<select name="attribution"><option>accepted invitations</option><option>activity signals</option></select></label>
  <p>Track voluntary actions separately from deliveries. An estimate cannot tell you who will take part.</p></section>
  <section><h3><u>4</u> remaining budget</h3><div class="big" id="other"></div>
  <p>Reserve for operating costs and future rounds. Actual costs depend on network fees.</p>
@@ -611,19 +849,23 @@ function docs(){
  const entries=guide[view];page.innerHTML=`<div class="docs"><nav>${entries.map(([k,t])=>link(view+'/'+k,t,k===part?'r':'')).join('')}</nav><div>${entries.map(([k,t,...body])=>`<section id="entry-${k}"><h2>${t}</h2>${body.map(p=>`<p>${p}</p>`).join('')}</section>`).join('')}</div></div>`;
  const focus=entries.find(x=>x[0]===part);if(focus)requestAnimationFrame(()=>document.getElementById('entry-'+focus[0])?.scrollIntoView());
 }
+function artwork(r){
+ const url=r?.metadata?.image||r?.image;
+ return typeof url==='string'&&url.startsWith(cfg.endpoint+'/storage/v1/object/public/hostzero-art/')?`<img class="token-mark" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''
+}
 function listings(coin){
  const key=coin?'launch':'ads',list=(state.record?.[coin?'launches':'campaigns']||[]).filter(r=>HZ.mint(r.mint)&&HZ.sig(r.signature));
  const draw=()=>{
  const match=$('#query').value.toLowerCase(),rs=list.filter(x=>[x.name,x.mint,x.symbol].join(' ').toLowerCase().includes(match));
- $('#ledger').innerHTML=table(['token','mint','first host','hosts','depth','status','proof'],rs.map(r=>[esc(r.name)+' · '+esc(r.symbol),addr(r.mint),HZ.mint(r.root)?addr(r.root):'—',esc(r.hosts),esc(r.depth),esc(r.status),ext('https://solscan.io/tx/'+r.signature,'transaction')]))+(rs.length?'':`<p>No matching HostZero records. ${link(key,coin?'launch a coin':'start a campaign')}</p>`)
+ $('#ledger').innerHTML=table(['token','mint','first host','hosts','depth','status','proof'],rs.map(r=>[r.local?link('c/'+r.signature,artwork(r)+esc(r.name)+' · '+esc(r.symbol)):esc(r.name)+' · '+esc(r.symbol),addr(r.mint),HZ.mint(r.root)?addr(r.root):'—',esc(r.hosts),esc(r.depth),esc(r.status),ext('https://solscan.io/tx/'+r.signature,'transaction')]))+(rs.length?'':`<p>No matching HostZero records. ${link(key,coin?'launch a coin':'start a campaign')}</p>`)
  };
- page.innerHTML=`<div class="arch"><div class="big">All ${coin?'coins':'campaigns'} · <em>${list.length} published</em></div><p>Only confirmed HostZero transactions appear here.</p>
+ page.innerHTML=`<div class="arch"><div class="big">All ${coin?'coins':'campaigns'} · <em>${list.length} published</em></div><p>Only finalized HostZero transactions appear here. ${esc(registryError)}</p>
  <div class="actions"><input id="query" type="search" aria-label="search" placeholder="name, ticker or mint">${link(key,coin?'+ launch a coin':'+ new campaign')}${link(key+'/drafts',read(key).length+' drafts')}</div><div id="ledger"></div></div>`;
  $('#query').oninput=draw;draw()
 }
 function records(){
  const holders=view==='holders',d=state.record||{},list=(holders?d.holders||[]:d.events||[]).filter(r=>(holders||r.finalized===true)&&HZ.mint(r.wallet)&&HZ.sig(r.signature));
- const title=holders?'holders':'confirmed events',snap=(d.history||[]).filter(x=>Number.isFinite(x.count)&&Number.isFinite(Date.parse(x.time)));
+ const title=holders?'indexed wallet records':'confirmed events',snap=(d.history||[]).filter(x=>Number.isFinite(x.count)&&Number.isFinite(Date.parse(x.time)));
  page.innerHTML=`<div class="arch"><div class="hz-split"><div><div class="big"><em>${num(list.length)}</em> ${title}</div><p>${holders?'Balances and rewards · '+link('docs/holders','counting rules'):'Follow each distribution from its first transaction. <a href="#/infections">See infected wallets</a>'}</p></div>
  <div>${holders?`<div class="graph trend ${part==='chart'?'wide':''}"><canvas aria-label="Holder history"></canvas></div>${link(part==='chart'?'holders':'holders/chart',part==='chart'?'close chart':'expand chart')}`:link('web','open wallet map')}</div></div>
  <div class="actions"><input id="lookup" placeholder="find a wallet or transaction" type="search" aria-label="find a wallet"><select id="kind" aria-label="filter records"><option>all</option>${[...new Set(list.map(x=>x.kind))].map(x=>'<option>'+esc(x)+'</option>').join('')}</select><button id="export">export CSV</button></div>
@@ -631,13 +873,13 @@ function records(){
  ${holders?table(['source','distributed','proof'],(d.rewards||[]).filter(r=>HZ.sig(r.signature)).map(r=>[esc(r.symbol),esc(r.amount),ext('https://solscan.io/tx/'+r.signature,'verify')])):table(['generation','confirmed'],[...new Set(list.map(r=>r.generation))].map(g=>[esc(g),list.filter(r=>r.generation===g).length]))}
  <p class="d">${holders?'A positive balance is a holding. <a href="#/infections">Inspect infected wallets</a> to check later activity.':'A delivery records a transfer. An accepted referral links a host to a parent.'}</p>${link('docs/check','verification guide')}</div></div></div>`;
  if(holders)canvas($('canvas'),(c,w,h)=>{
- if(!snap.length){text(c,'No confirmed supply snapshots',8,h/2);return}
+ if(!snap.length){text(c,'No confirmed indexed holder snapshots',8,h/2);return}
  const max=Math.max(1,...snap.map(x=>x.count));c.fillStyle=red;
  snap.forEach((x,i)=>c.fillRect(i*w/snap.length,h-20,w/snap.length,-x.count/max*(h-30)));text(c,stamp(Date.parse(snap.at(-1).time)),5,h-10)
  });
  const run=()=>{
  const v=$('#lookup').value.toLowerCase(),k=$('#kind').value,rs=list.filter(r=>(k==='all'||r.kind===k)&&[r.wallet,r.signature,r.parent].join(' ').toLowerCase().includes(v));
- $('#ledger').innerHTML=table(holders?['wallet','balance','share','source','rewards','proof']:['wallet','parent','generation','event','proof'],rs.map(r=>[addr(r.wallet),...(holders?[esc(r.balance),esc(r.share),esc(r.kind),esc(r.rewards)]:[HZ.mint(r.parent)?addr(r.parent):'root',esc(r.generation),esc(r.kind)]),ext('https://solscan.io/tx/'+r.signature,'verify')]))+(rs.length?'':'<p>No confirmed records for this selection.</p>');
+ $('#ledger').innerHTML=table(holders?['wallet','balance','share','source','rewards','proof']:['wallet','parent','generation','event','proof'],rs.map(r=>[addr(r.wallet),...(holders?[esc(r.balance),esc(r.share),esc(r.kind),esc(r.rewards)]:[HZ.mint(r.parent)?addr(r.parent):'root',esc(r.generation),esc(r.kind)]),ext('https://solscan.io/tx/'+r.signature,'verify')]))+(rs.length?'':'<p>No indexed records for this selection.</p>');
  $('#export').disabled=!rs.length;$('#export').onclick=()=>download('HostZero-'+view,rs)
  };
  $('#export').textContent='export JSON';$('#kind').onchange=$('#lookup').oninput=run;run();if(part==='lookup')$('#lookup').focus()
@@ -664,18 +906,21 @@ function render(){
  if(view==='archive'&&part==='infected')infections();
  else if((view==='launch'||view==='ads')&&part==='drafts')drafts(view);
  else if(view==='ads'&&part==='all')listings(false);
+ else if(view==='c')detail();
  else if(view==='launch')launch();
  else if(view==='ads')campaign();
  else if(['docs','terms','privacy'].includes(view))docs();
  else if(view==='how')how();
  else if(/^HZ\.[0-7]$/.test(view))live(()=>agent(+view.slice(-1)));
- else if(['archive','holders','pad'].includes(view))routes[view]();
+ else if(['archive','holders','pad'].includes(view)){routes[view]();if(view==='holders')holderTools()}
  else if(Object.hasOwn(routes,view))live(routes[view]);
- else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`
+ else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`;
+ if(['launch','ads','pad','c'].includes(view))pending()
 }
 applyConfig({mint:cfg.mint,handle:cfg.x});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});
-render();followHostZero(cfg,applyConfig,receive);
+session();render();followHostZero(cfg,applyConfig,receive,'official',loadBook);
+loadBook();setInterval(()=>{if(!document.hidden)loadBook()},45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBook()});
 function poll(){if(cfg.api||HZ.mint(cfg.mint))pull()}
 poll();setInterval(poll,17000);document.addEventListener('visibilitychange',poll)
 })();

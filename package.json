@@ -1,0 +1,31 @@
+{
+  "name": "hostzero",
+  "version": "1.0.0",
+  "description": "A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.",
+  "scripts": {
+    "test": "node --test test.cjs ops.test.cjs",
+    "build": "node build.cjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cianmanrun/updatesir.git"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/cianmanrun/updatesir/issues"
+  },
+  "homepage": "https://github.com/cianmanrun/updatesir#readme",
+  "dependencies": {
+    "@pump-fun/pump-sdk": "4.3.2",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "@wallet-standard/app": "1.1.1",
+    "bn.js": "5.2.5",
+    "bs58": "6.0.0",
+    "buffer": "6.0.3",
+    "esbuild": "0.27.3"
+  },
+  "private": "true"
+}

@@ -1,0 +1,6 @@
+﻿node_modules/
+supabase/.temp/
+.env*
+__pycache__/
+*.log
+

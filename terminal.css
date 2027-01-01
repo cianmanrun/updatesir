@@ -91,3 +91,22 @@
 .book-empty span{background:#000;padding:3px 9px}
 .scan .str b{font-weight:400;color:#aaa}
 .scan .win .h em{white-space:nowrap}
+
+#top #wallet,.hz-wallet{background:black;color:#eee;font:inherit;padding:3px 8px;border:1px solid #555;cursor:pointer}
+#top #wallet:hover,.hz-wallet:hover{background:white;color:black}
+.hz-wallet{display:block;width:100%;padding:10px 15px;text-align:left;margin:6px 0}
+dialog.review{max-height:86vh;overflow:auto;overflow-wrap:anywhere;line-height:1.45}
+dialog.review::backdrop{background:#000c}
+dialog.review p{margin:12px 0}dialog.review article h2,.holder-read h2{font:inherit;color:#fff;margin:14px 0}
+dialog.review article td{white-space:normal;overflow-wrap:anywhere;max-width:360px;vertical-align:top}
+dialog.review article td:first-child{color:#aaa;padding-right:18px}
+dialog.review button{cursor:pointer}
+dialog.review [role=status]{color:#ddd;padding:8px 0;border-top:1px solid #333}
+dialog.review button:disabled{opacity:.55;cursor:wait}
+#invite{max-width:100%;width:100%;box-sizing:border-box;margin-bottom:12px}
+.holder-read{padding:12px 0;margin-bottom:18px;border-bottom:1px solid #333}
+@media(max-width:1240px){#top{flex-wrap:wrap;height:auto}#top #secs{order:3;width:100%}#top .e{margin-left:auto}}
+@media(max-width:575px){#top .e{display:flex;flex-wrap:wrap;gap:6px;font-size:11px}#top #wallet{padding:2px 4px}#top #by{display:none}}
+
+.token-mark{width:26px;height:26px;margin-right:9px;vertical-align:middle;object-fit:cover;border:1px solid #444}
+.big .token-mark{width:48px;height:48px}
