@@ -129,6 +129,13 @@ async function follow({delivery,purchase}:any){
  await internal('/rest/v1/rpc/hz_follow_write','POST',{delivery_id:delivery,observed_slot:bal.context.slot,observed_balance:sum.toString(),purchase_id:verified,tx_time:when})
  return (await internal('/rest/v1/hz_followup?delivery=eq.'+delivery))[0]
 }
+const dispatcher='Xo1rnEWc3QUXxDqEwPLJNYja4dEqBEc7V8ZZ6yyz2KE'
+async function operatorReport({report,proof}:any){
+ check(report&&valid(report.mint)&&valid(report.campaign,64)&&valid(proof,64)&&Number.isSafeInteger(report.stamp)&&Math.abs(Date.now()-report.stamp)<180000&&JSON.stringify(report).length<3000)
+ const pk=await crypto.subtle.importKey('raw',bs58.decode(dispatcher),{name:'Ed25519'},false,['verify'])
+ check(await crypto.subtle.verify('Ed25519',pk,bs58.decode(proof),encoder.encode('HostZero:status:v1:'+JSON.stringify(report))),'Invalid operator signature',403)
+ return {saved:await internal('/rest/v1/rpc/hz_report','POST',{report_body:report,proof_sig:proof})}
+}
 async function record({signature,kind,mint,campaign,parent,recipient,recipients,plan}:any){
  check(valid(signature,64)&&valid(mint)&&['launch','campaign','join','delivery'].includes(kind))
  const batch=recipients!==undefined
@@ -180,7 +187,13 @@ async function record({signature,kind,mint,campaign,parent,recipient,recipients,
    row.parent=parent;row.generation=accepted.generation+1
   }else{
    const targets:string[]=batch?recipients:[recipient]
-   check(signer===root.signer&&targets.every(w=>valid(w)&&w!==signer),'Invalid root or recipient')
+   const automatic=root.kind==='campaign'&&root.metadata?.external===true
+   if(automatic){
+    check(!batch&&valid(recipient)&&recipient!==root.signer,'Expected a single eligible wallet')
+    const [activation]=await internal('/rest/v1/hz_activation?channel=eq.official&phase=eq.active&mint=eq.'+mint)
+    check(activation?.signature===campaign,'Inactive official campaign')
+   }
+   check(signer===(automatic?dispatcher:root.signer)&&targets.every(w=>valid(w)&&w!==signer),'Invalid root or recipient')
    const digest=batch?await hash(JSON.stringify(targets)):null
    memo(batch?'batch:'+campaign+':'+digest:'delivery:'+campaign+':'+recipient)
    const rows=await Promise.all(targets.map(async(w,index)=>{
@@ -193,6 +206,10 @@ async function record({signature,kind,mint,campaign,parent,recipient,recipients,
     const sum=(b:any[])=>b.reduce((s:bigint,t:any)=>s+BigInt(t.uiTokenAmount.amount),0n)
     const change=sum(post)-sum(balances('pre'))
     check(change>0n,'No verified increase.')
+    if(automatic){
+     const units=transfer.parsed.info.tokenAmount
+     check(units.decimals===6&&units.amount==='1000000'&&change===1000000n,'Expected one complete token')
+    }
     const fee=Math.floor(tx.meta.fee/targets.length)+(index<tx.meta.fee%targets.length?1:0)
     return {...row,signature:batch?signature+':'+index:signature,recipient:w,generation:opt.generation,parent:opt.parent,
      metadata:{destination:transfer.parsed.info.destination,raw:change.toString(),decimals:transfer.parsed.info.tokenAmount.decimals,acceptance:opt.signature,fee,...(batch?{batch:digest,transaction:signature}:{})}}
@@ -308,6 +325,7 @@ Deno.serve(async req=>{
   const input=JSON.parse(body)
   const ip=(req.headers.get('x-forwarded-for')||'').split(',')[0].trim()
   check(await internal('/rest/v1/rpc/hz_throttle','POST',{bucket:'api:'+await hash(ip+new Date().toISOString().slice(0,10)),seconds:60,ceiling:140}),'Too many requests. Retry in one minute.',429)
+  if(input.action==='operator')return respond(await operatorReport(input))
   if(input.action==='activate')return respond(await activate(input.ticket))
   if(input.action==='worker')return respond(await worker(input.ticket))
   if(input.jsonrpc==='2.0')return respond(await gateway(input))

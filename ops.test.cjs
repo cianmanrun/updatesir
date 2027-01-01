@@ -30,6 +30,7 @@ async function transport(url,options={}){
  }
  if(data?.method==='getTokenAccountsByOwner')return http({result:{context:{slot:99},value:[{account:{data:{parsed:{info:{tokenAmount:{amount:'9'}}}}}}]}})
  if(data?.method==='getSignaturesForAddress')return http({result:[{slot:5,signature:sig(5)}]})
+ if(url.includes('hz_activation?'))return http([{signature:sig(30)}]);
  if(url.includes('hz_throttle'))return http(true);
  if(url.includes('hz_receipts')){
   if(data){const rows=[data].flat();store.push(...rows);return http(rows)}
@@ -137,4 +138,25 @@ test('batch verifies all four opt-ins and destinations and accounts for the fee 
  const size=store.length
  assert.equal((await call(proof)).status,200);assert.equal(store.length,size)
 })
+
+
+test('external campaign requires its own one-token operator receipt and an active root',async()=>{
+ const r=Keypair.generate().publicKey.toBase58(),to=Keypair.generate().publicKey.toBase58();
+ const host='Xo1rnEWc3QUXxDqEwPLJNYja4dEqBEc7V8ZZ6yyz2KE';
+ const account='recipient-account';
+ store.push({kind:'campaign',signature:sig(30),campaign:sig(30),mint,signer:r,slot:30,metadata:{external:true}})
+ store.push({kind:'join',signature:sig(31),campaign:sig(30),mint,signer:to,parent:r,slot:31,generation:1})
+ const transfer={programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',parsed:{type:'transferChecked',info:{mint,authority:host,destination:account,tokenAmount:{decimals:6,amount:'1000000'}}}};
+ const post={owner:to,mint,accountIndex:1,uiTokenAmount:{amount:'900000'}};
+ const p={...receipt(32,r,[memo('delivery:'+sig(30)+':'+to),transfer],{fee:5000,postTokenBalances:[post]}),campaign:sig(30),recipient:to,kind:'delivery'};
+ tx.transaction.message.accountKeys.push({pubkey:account})
+ assert.equal((await call(p)).status,400);
+ tx.transaction.message.accountKeys[0].pubkey=host;
+ assert.equal((await call(p)).status,400);
+ post.uiTokenAmount.amount='1000000';
+ assert.equal((await call(p)).status,200);
+ assert.equal(store.at(-1).recipient,to);
+ const fake={campaign:sig(30),mint,stamp:Date.now()};
+ assert.equal((await call({action:'operator',report:fake,proof:sig(30)})).status,403)
+});
 

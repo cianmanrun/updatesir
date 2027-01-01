@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.",
   "scripts": {
-    "test": "node --test test.cjs ops.test.cjs",
+    "test": "node --test test.cjs ops.test.cjs operator.test.cjs",
     "build": "node build.cjs"
   },
   "repository": {
@@ -19,6 +19,7 @@
   "homepage": "https://github.com/cianmanrun/updatesir#readme",
   "dependencies": {
     "@pump-fun/pump-sdk": "4.3.2",
+    "@pump-fun/pump-swap-sdk": "2.2.0",
     "@solana/spl-token": "0.4.15",
     "@solana/web3.js": "1.99.0",
     "@wallet-standard/app": "1.1.1",

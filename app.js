@@ -83,7 +83,7 @@ function applyConfig(row){
  logState.q='';logState.filter='all';logState.page=0;
  stopTrades();cycle++;Object.assign(state,{list:[],record:null,error:'',busy:false,updated:0,index:0});
  filters.query='';filters.side='all';filters.web=null;filters.multi=false;
- sourceRecord=null;snapshot=null;activation=null;state.record=merged();primary='price';
+ sourceRecord=null;snapshot=null;activation=null;operatorStatus=null;statusRead=0;state.record=merged();primary='price';
  if(!['ads','launch'].includes(view)||part==='all')render();
  clearTimeout(activationTimer);if(next){pull();if(!test){loadBook();checkActivation()}}
 }
@@ -415,6 +415,32 @@ function trace(el,points,index){
  if(!points.length)emptyClock(paint,5000)
 }
 let activation=null,activationTimer;
+const operatorAddress='Xo1rnEWc3QUXxDqEwPLJNYja4dEqBEc7V8ZZ6yyz2KE';
+let operatorStatus=null,statusRead=0;
+async function readOperator(){
+ const root=officialRoot();
+ if(!root||document.hidden||Date.now()-statusRead<9000)return;
+ statusRead=Date.now();
+ if($('#operator-status')&&operatorStatus&&Date.now()-operatorStatus.stamp>=150000)$('#operator-status').innerHTML=operatorPanel();
+ try{
+  const res=await fetch(cfg.endpoint+'/rest/v1/hz_operator?mint=eq.'+root.mint+'&select=report',{headers:{apikey:cfg.reader},cache:'no-store',signal:AbortSignal.timeout(7000)});
+  if(!res.ok)return;
+  const data=(await res.json())[0]?.report;
+  if(data?.campaign!==root.signature||officialRoot()?.signature!==root.signature)return;
+  operatorStatus=data;
+  if($('#operator-status'))$('#operator-status').innerHTML=operatorPanel();
+  if($('#net-claims'))$('#net-claims').textContent=sol(data.claimed/1e9)+' SOL'
+ }catch{}
+}
+function operatorPanel(){
+ const d=operatorStatus;
+ const current=d&&Date.now()-d.stamp<150000;
+ const money=n=>Number.isSafeInteger(n)?sol(n/1e9)+' SOL':'—';
+ return `<h2>Automated deliveries · ${addr(operatorAddress)}</h2><p>1 token per enrolled wallet. New stock is purchased with collected fees when the queue needs it. A transfer counts only after finalization.</p>
+ <p>${current?esc(d.phase):d?'Operator update delayed':'Waiting for the first operator report'}${d?' · '+stamp(d.stamp)+' UTC':''}</p>
+ ${d?`<p>Net claims · ${money(d.claimed)}　Available to claim · ${money(d.available)}　Operating costs & purchases · ${money(d.spent)}　Inventory · ${esc(decimals(d.inventory||'0',6))}</p>
+ ${table(['recent activity','net SOL change','proof'],(d.records||[]).filter(r=>HZ.sig(r.sig)).map(r=>[esc(r.kind),money(r.delta),ext('https://solscan.io/tx/'+r.sig,'verify')]))}`:''}`
+}
 const officialRoot=()=>cfg.mint&&book.find(r=>r.mint===cfg.mint&&r.kind==='campaign'&&r.metadata?.external===true);
 async function checkActivation(){
  clearTimeout(activationTimer);
@@ -444,7 +470,7 @@ function official(){
  page.innerHTML=`<div class="arch"><h1>HostZero · official campaign</h1><p role="status">${officialStatus()}</p>
  <p>${cfg.mint?addr(cfg.mint)+' · '+ext('https://pump.fun/coin/'+cfg.mint,'pump.fun'):'CA · TBA'}</p>
  <div class="research"><section><h2>01 / Join</h2>Accept an invitation with your Solana wallet. Network fees apply.</section>
- <section><h2>02 / Receive</h2>The creator reviews pending recipients. Only confirmed deliveries count as infections. Joining does not guarantee a payout.</section>
+ <section><h2>02 / Receive</h2>The dispatcher checks enrolled wallets and available rewards. Only confirmed deliveries count as infections. Joining does not guarantee a payout.</section>
  <section><h2>03 / Invite</h2>Share your own link and follow verified branches and later buys.</section></div>
  <p>${link('infections','confirmed infections')} · ${link('ads/all','campaigns')} · ${link('launch','launch a coin')}</p></div>`
 }
@@ -453,7 +479,7 @@ function home(){
  const hits=infectionRows(),count=k=>hits.filter(r=>r.outcome===k).length;
  page.innerHTML=`<div class="home terminal">
  <header><div><div class="big inf1"><em>One token.</em> How far can it spread?</div>
- <div class="inf2 d">${link('infections',num(hits.length)+(hits.length===1?' wallet infected':' wallets infected'),'headline')} · <b>${count('bought')}</b> bought more · ${link('rewards','creator rewards')}: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch</div>
+ <div class="inf2 d">${link('infections',num(hits.length)+(hits.length===1?' wallet infected':' wallets infected'),'headline')} · <b>${count('bought')}</b> bought more · ${link('rewards','creator rewards')} · net claims <b id="net-claims">${operatorStatus?sol(operatorStatus.claimed/1e9):'—'} SOL</b></div>
  <p class="d">Follow each invitation, delivery and purchase across Solana. ${link('how','how it works')}</p>
  <div class="official-link">${link('official',officialRoot()?'Join HostZero':'Official campaign')} · ${officialRoot()?ext('https://solscan.io/tx/'+officialRoot().signature,'verified Pump launch'):officialStatus()}</div></div>
  <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
@@ -746,7 +772,7 @@ async function loadBook(){
    const rows=await r.json();next.push(...rows);if(rows.length<500)break
   }
   if(!registryError&&JSON.stringify(book)===JSON.stringify(next)){observe();if((view==='c'||view==='official')&&!book.length){reading=false;render()}return}
-  book=next;registryError='';state.record=merged();refreshViews();observe()
+  book=next;readOperator();registryError='';state.record=merged();refreshViews();observe()
  }catch{registryError='Receipt service unavailable. Retrying automatically.';if(['official','c','pad','ads'].includes(view)&&!$('#plan'))render()}
  finally{reading=false;if(repeatRead){repeatRead=false;loadBook()}}
 }
@@ -764,6 +790,8 @@ function decimals(raw,n){
 function rewards(){
  const wallet=who;
  page.innerHTML=`<div class="arch"><div class="big">Creator <em>rewards</em></div>
+ ${cfg.mint?`<section id="operator-status">${operatorPanel()}</section>`:''}
+ <p>${link('official','official campaign')} · ${link('infections','confirmed deliveries')}</p>
  <p>Check the direct Pump and PumpSwap vaults for your connected wallet. Fees from several mints can share a vault.</p>
  <div class="actions">${wallet?addr(wallet)+' <button id="check-vaults">refresh balances</button>':'<button class="act" id="reward-connect">connect wallet</button>'} ${link('ads/all','campaigns')} · ${link('docs/money','accounting')}</div>
  <div id="vault-state" role="status"></div><div id="vault-table"></div>
@@ -827,8 +855,8 @@ async function rankCampaign(root,members,delivered,ranked){
    const x=byWallet.get(m.signer);
    return [i+1,addr(m.signer),x.has_history?'earlier verified buy':'signed opt-in',num(x.observations),x.score==null?'—':num(x.score*100)+'%']
   }))}
-  ${wallet===root.signer&&items.length?'<div class="actions"><button id="next-gift" class="act">review next delivery</button></div>':''}`;
-  if(wallet===root.signer&&items.length>1){
+  ${!root.metadata.external&&wallet===root.signer&&items.length?'<div class="actions"><button id="next-gift" class="act">review next delivery</button></div>':''}`;
+  if(!root.metadata.external&&wallet===root.signer&&items.length>1){
    const recipients=items.slice(0,4).map(m=>m.signer);
    const btn=document.createElement('button');btn.textContent='review next '+recipients.length+' together';btn.id='batch-gift';
    $('#next-gift').after(btn);
@@ -862,8 +890,8 @@ function detail(id=part){
  const able=who===root;
  const connections=new Map(),queued=new Map(delivered.map(d=>[d.recipient,d]));
  for(const m of members)connections.set(m.parent,1+(connections.get(m.parent)||0));
- const ranked=r.metadata.attribution==='activity signals'||r.metadata.priority==='accepted invitations';
- members.sort((a,b)=>Number(queued.has(a.signer))-Number(queued.has(b.signer))||(ranked?(connections.get(b.signer)||0)-(connections.get(a.signer)||0):0)||a.slot-b.slot);
+ const ranked=!r.metadata.external&&(r.metadata.attribution==='activity signals'||r.metadata.priority==='accepted invitations');
+ members.sort((a,b)=>Number(queued.has(a.signer))-Number(queued.has(b.signer))||(ranked?(connections.get(b.signer)||0)-(connections.get(a.signer)||0):0)||a.slot-b.slot||(a.signature<b.signature?-1:1));
  
  page.innerHTML=`<div class="arch"><div class="big">${artwork(r)}${esc(r.metadata.name)} · <em>${members.length} joined</em></div>
  <div class="hz-split"><div class="detail">
@@ -872,15 +900,15 @@ function detail(id=part){
  <p>mint · ${addr(r.mint)}　root · ${addr(root)}</p>
  <p>${esc(r.metadata.audience||'Open by invitation.')}</p>
  ${r.kind==='campaign'&&!r.metadata.external?`<p>Planned budget · ${esc(r.metadata.budget)} SOL　distribution · ${esc(r.metadata.share)}%</p>`:''}
- <p>Each person accepts a public invitation. The root wallet approves deliveries. Accepting an invitation does not guarantee delivery. ${r.metadata.external?link('infections','track infections'):''}</p></div>
+ <p>Each person accepts a public invitation. ${r.metadata.external?'The operator sends one token per eligible wallet as rewards allow.':'The root wallet approves deliveries.'} Accepting an invitation does not guarantee delivery. ${r.metadata.external?link('infections','track infections'):''}</p></div>
  <div class="detail"><h2>${able?'Root wallet':member?'Joined · generation '+member.generation:'Invited by '+short(inviter)}</h2>
  ${able||member?'':`<button id="join" class="act">accept invitation</button>`}
  <p>Invitation link · ${member?'your branch':'root'}</p><input readonly id="invite" aria-label="Invitation link" value="${esc(share)}"><button id="copyLink">copy link</button>
  <p>${delivered.length} confirmed deliveries · ${members.length-delivered.length} waiting</p></div></div>
- <section id="ranking" aria-live="polite"></section><h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
+ ${r.metadata.external?'<section id="operator-status">'+operatorPanel()+'</section>':''}<section id="ranking" aria-live="polite"></section><h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
  ${table(['wallet','parent','generation','children','joined UTC','delivery'],members.map((x,i)=>{
  const sent=queued.get(x.signer);
- return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+receiptSig(sent),decimals(sent.metadata.raw,sent.metadata.decimals)+' tokens'):able?`<button data-give="${i}">deliver</button>`:'pending']
+ return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+receiptSig(sent),decimals(sent.metadata.raw,sent.metadata.decimals)+' tokens'):able&&!r.metadata.external?`<button data-give="${i}">deliver</button>`:'pending']
  }))}${members.length?'':'<p>Share an invitation to start a branch.</p>'}</div>`;
  rankCampaign(r,members,queued,ranked);
  $('#copyLink').onclick=async()=>{try{await navigator.clipboard.writeText(share);$('#copyLink').textContent='copied'}catch{$('#invite').select()}};
@@ -1086,6 +1114,6 @@ window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters
 session();render();followHostZero(cfg,applyConfig,receive,'official',loadBook);
 loadBook();setInterval(()=>{if(!document.hidden)loadBook()},45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBook()});
 function poll(){if(cfg.api||HZ.mint(cfg.market))pull()}
-poll();setInterval(poll,6500);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTrades();else poll()})
+setInterval(readOperator,15000);poll();setInterval(poll,6500);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTrades();else poll()})
 })();
 

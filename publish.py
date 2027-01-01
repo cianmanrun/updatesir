@@ -30,12 +30,23 @@ def publish(value,channel='official',handle=None):
  return query("update public.hostzero_public_v1 set "+','.join(fields)+",revision=revision+1,updated_at=clock_timestamp() where channel='"+channel+"' returning channel,mint,handle,revision,updated_at")[0]
 if __name__=='__main__':
  p=argparse.ArgumentParser()
+ p.add_argument('--operate',action='store_true',help='Pin the verified official mint on the dedicated operator machine')
  p.add_argument('--preview',help='Display a labeled market test without official activation. Use clear to reset.')
  p.add_argument('--check',action='store_true',help='Use isolated QA channel')
  p.add_argument('--mint',help='Exact official mint, or clear')
  p.add_argument('--x',help='Account handle, or clear')
  a=p.parse_args()
+ if a.operate:
+  if a.check or a.preview or not a.mint or not address(a.mint):p.error('--operate requires an official --mint address')
+  directory=Path(os.environ['LOCALAPPDATA'])/'HostZeroOperator'
+  if not (directory/'address.txt').exists():p.error('No operator installed')
+  if (directory/'paused').exists():p.error('Operator paused by owner')
  if a.preview:
   if a.check or a.x or a.mint:p.error('Use --preview separately')
   print(preview('' if a.preview=='clear' else a.preview));raise SystemExit
- print(publish('' if a.mint=='clear' else a.mint,'check' if a.check else 'official','' if a.x=='clear' else a.x))
+ result=publish('' if a.mint=='clear' else a.mint,'check' if a.check else 'official','' if a.x=='clear' else a.x)
+ if a.operate and result['mint']==a.mint:
+  tmp=directory/'pin.new'
+  tmp.write_text(a.mint,encoding='ascii')
+  tmp.replace(directory/'live-mint.txt')
+ print(result)
