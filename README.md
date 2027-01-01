@@ -1,19 +1,22 @@
-# SIR frontend archive
+# HostZero
 
-[Browse the read-only GitHub Pages snapshot](https://cianmanrun.github.io/updatesir/)
+How far can one wallet spread a token? This independent pre-launch frontend explores participation across eight generations. The model starts from one root and counts accepted contacts. Receiving an unsolicited transfer is insufficient evidence of a referral.
 
-This is an unofficial frontend archive of [sir.computer](https://sir.computer/). The main branch contains the frontend, local server, Windows launchers and captured public data. The gh-pages branch serves the snapshot without a backend. Wallet connections and submissions are disabled on the hosted copy.
+## Run
 
-Run on Node.js 22 or newer with node server.cjs --offline (http://127.0.0.1:45329/) or node server.cjs (http://127.0.0.1:45328/) for read-only public data from the original service. See README.txt for details.
+Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open http://127.0.0.1:8080/ . No build, environment variables, API keys or package installation are necessary. Run `node --test test.cjs` from the repository root with Node 22 or newer.
 
+## What works
 
-## Public snapshot
+- Compare deterministic branching runs with mathematical expectations. Change activation, contacts or seed. Inspect the path to an individual node and export its tree.
+- Compare eight strategy profiles and calculate the reproduction ratio of an observed round.
+- Save up to 50 runs locally. Draft a token with artwork or calculate a campaign budget, edit and export plans. Clearing site storage removes local saves.
+- Read the experiment guide, methodology, terms and privacy notes. Download the logo or a text portrait of the current run.
 
-The main feed was captured on Fri, 01 Jan 2027 08:42:08 GMT. Each response carries its own capture time. The static viewer does not simulate a live feed.
+## Boundaries
 
-- [Docs](https://cianmanrun.github.io/updatesir/#/docs), [Terms](https://cianmanrun.github.io/updatesir/#/terms) and [Privacy](https://cianmanrun.github.io/updatesir/#/privacy) reproduce the source site's documentation and describe its service.
-- 610 public detail records, including 316 projects, 237 launchpad entries and 57 campaigns.
-- All 237 launchpad entries have chart responses. External images, uncaptured wallet details, pagination and new events still depend on the original service.
-- See routes.txt for the captured routes. Each JSON sidecar under snapshot/ maps the accompanying file to its public URL and media type.
+The network and its curves are local examples. There is no public mint, wallet integration, trained agent service, payment handling or chain indexer in this release. Public records start empty. X and CA remain TBA. Do not paste secrets into the forms. Drafts are browser-local and unencrypted.
 
-Public address fields matching a previous GitHub secret-scanning alert have been withheld. This archive does not operate the original service.
+## Publishing
+
+The source branch is main. GitHub Pages serves the static files at the root of gh-pages. Use relative resource paths and hash-based routes for project subpaths. Keep .nojekyll and bump the asset query versions in index.html when updating styles or scripts. The static site does not contact data APIs.
