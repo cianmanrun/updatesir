@@ -100,7 +100,41 @@ const HZ=(()=>{
    return byTime.get(t)||{t}
   })
  }
- return {mint,sig,pub,official,dashboard,infections,parse,candles,budget,rollup,windowed};
+ // Never reserve space before the first visible trade. Preserve gaps inside the sample.
+ function fit(points,period,count,now){
+  const bins=windowed(points,period,count,now);
+  if(!points.length)return bins;
+  const first=points.find(p=>p.t>=bins[0].t);
+  return first?bins.slice(Math.round((first.t-bins[0].t)/period)):bins
+ }
+ // Keep a bounded local history for the chart; trade counters still use the latest feed only.
+ function accumulate(old,rows,expected){
+  const unique=new Map();
+  for(const r of rows)if(r.market===expected){
+   const items=unique.get(r.signature)||new Map();
+   items.set(r.id,r);unique.set(r.signature,items)
+  }
+  const fresh=[...unique.values()].flatMap(group=>[...group.values()]);
+  const merged=[...fresh,...old.filter(r=>r.market===expected&&!unique.has(r.signature))].sort((a,b)=>b.time-a.time);
+  return merged.filter(r=>r.time>=merged[0].time-7200000).slice(0,6000)
+ }
+ function backupPair(pairs,expected){
+  if(!mint(expected)||!Array.isArray(pairs))return null;
+  const p=pairs.filter(r=>r?.chainId==='solana'&&['pumpswap','pumpfun'].includes(r.dexId)&&r.baseToken?.address===expected&&r.quoteToken?.address===isSol&&mint(r.pairAddress)&&+r.priceNative>0&&+r.priceUsd>0&&Number.isFinite(r.priceUsd/r.priceNative))
+    .sort((a,b)=>(+b.liquidity?.usd||0)-(+a.liquidity?.usd||0))[0];
+  return p?{pool:p.pairAddress,mint:expected,price:+p.priceUsd,usdSol:p.priceUsd/p.priceNative,symbol:'HostZero',cap:+p.marketCap||0,fdv:+p.fdv||0}:null
+ }
+ async function findMarket(expected){
+  if(!mint(expected))return null;
+  try{
+   const m=official(await pub('tokens/'+expected+'/pools?include=base_token,quote_token'),expected);
+   if(m)return m
+  }catch{}
+  const r=await fetch('https://api.dexscreener.com/token-pairs/v1/solana/'+expected,{signal:AbortSignal.timeout(5500),credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!r.ok)throw Error('Pool discovery delayed');
+  return backupPair(await r.json(),expected)
+ }
+ return {fit,accumulate,backupPair,findMarket,mint,sig,pub,official,dashboard,infections,parse,candles,budget,rollup,windowed};
 })();
 if(typeof module!=='undefined')module.exports=HZ;
 

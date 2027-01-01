@@ -1,6 +1,6 @@
 # HostZero
 
-A Solana terminal for exploring trading activity and launching Pump coins and running opt-in distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.
+A Solana terminal for exploring trading activity and launching Pump coins and running opt-in distribution campaigns. Only the configured mint can supply the main chart. External markets have a separate read-only observer board. The project registry remains separate.
 
 ## Run
 
@@ -8,7 +8,7 @@ Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open ht
 
 ## Market feed
 
-The terminal requests no market data until an official mint or an explicitly labeled market preview is configured. With an official mint, it reads only the matching SOL pair with the largest reported USD reserves. Each fill must carry both expected mint addresses. No global pool discovery or unrelated fallback feeds are used. If the source fails, only previously verified same-mint data can remain visible, with a delay notice.
+The terminal requests no market data until an official mint or an explicitly labeled market preview is configured. With an official mint, it reads only the matching SOL pair with the largest reported USD reserves. Each fill must carry both expected mint addresses. Pool discovery falls back to a same-mint Pump SOL pair on DexScreener. The external observer feed never supplies the main market. If the source fails, only previously verified same-mint data can remain visible, with a delay notice.
 
 Seven five-second plots show different metrics of this one asset. Panel readings use the last observed five-second window. Navigation totals span the observed fills. Each trade time links to Solscan.
 
@@ -101,3 +101,11 @@ Only the public Solana operator address is committed. The host runs a single Win
 * The dashboard displays signed operator reports and links to recent receipts. Net claims exclude network costs. Indexed creator distributions triggered by third parties are not included in worker income. Quotes and automated tests do not establish that a live payment succeeded.
 * The market chart uses confirmed Pump and PumpSwap events over Solana logsSubscribe with indexed trade reconciliation. USD prices use the indexed SOL conversion rate. A confirmed log may be revised. The delivery counter requires separate finalized proof. Public RPC and indexer outages may delay updates.
 
+
+## Independent observer board
+
+Apply watch.sql and chart.sql on the linked Supabase project after the existing schema. Deploy the hostzero-watch Edge Function with --no-verify-jwt and run watch-start.sql. Anonymous calls cannot start a job. The database issues a single-use UUID that expires after 18 seconds. The function consumes it before contacting any feed. Only summary, evidence, bounded scan history and the exact configured market tape are readable by visitors. No signing keys or wallet calls are needed.
+
+The clock runs every 20 seconds with up to two market requests per pass, prioritizing oldest scans. Alternate passes reserve one slot for the configured main market. A 429 pauses the feed for 75 seconds. Samples older than 190 seconds are marked stale. Each window keeps 60 scans. A separate confirmed-log subscription reports recent SOL swaps. Chart history is bounded to 6,000 fills or two hours of data observed during the page session. The shared chart tape contains at most 300 fills. No gap is filled with fake prices.
+
+The twelve rules are deterministic. The chronological comparison partitions each market sample at its middle timestamp. First-half rule matches are compared with first-half nonmatches on subsequent observed buys. These observational rates are not predictions or enrollment signals. The existing mature campaign ranking remains independent. To suspend the observer jobs run SELECT cron.unschedule('hostzero-watch-v1') on the linked project. No changes to the campaign or operator are required.

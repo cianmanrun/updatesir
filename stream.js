@@ -9,9 +9,9 @@ const HZStream=(()=>{
   while(z<b.length&&b[z]===0)z++;
   return '1'.repeat(z)+r
  }
- function decode(value,m){
+ function decode(value,m,solOnly=false){
   const {signature,err,logs}=value||{};
-  if(err!==null||!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(signature)||!Array.isArray(logs)||!(m.usdSol>0))return [];
+  if(err!==null||!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(signature)||!Array.isArray(logs)||(!solOnly&&!(m.usdSol>0)))return [];
   const out=[],stack=[];
   for(const [i,line] of logs.entries()){
    const invoke=/^Program (\w+) invoke \[(\d+)\]$/.exec(line);
@@ -31,8 +31,8 @@ const HZStream=(()=>{
      if(op!=='189,219,127,211,78,230,97,238'||b.length<97||addr(b.slice(8,40))!==m.mint||b[56]>1)continue;
      wallet=addr(b.slice(57,89));sol=u(40)/1e9;qty=u(48)/1e6;time=u(89)*1000;buy=b[56]===1;
     }
-    const price=sol*m.usdSol/qty;
-    if(time>0&&sol>0&&qty>0&&Number.isFinite(price))out.unshift({id:signature+':'+i,signature,buy,sol,price,wallet,time,market:m.mint,symbol:m.symbol,stream:true})
+    const price=solOnly?null:sol*m.usdSol/qty;
+    if(time>0&&sol>0&&qty>0&&(solOnly||Number.isFinite(price)))out.unshift({id:signature+':'+i,signature,buy,sol,price,wallet,time,market:m.mint,symbol:m.symbol,stream:true})
    }catch{}
   }
   return out

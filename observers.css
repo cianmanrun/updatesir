@@ -1,0 +1,48 @@
+.obs,.ops-strip,.obs-signals{grid-column:1/-1;min-width:0}
+.ops-strip,.obs-heading,.obs-legend,.obs-count,.obs-top,.obs-asset,.obs-meta,.obs-foot{display:flex;align-items:center;gap:10px}
+.ops-strip{flex-wrap:wrap;gap:7px 22px;margin-top:15px;border-block:1px solid var(--line);padding:7px 0;font-size:12px;color:var(--dim)}
+.ops-strip b,.obs b,.obs-meta b,.obs-count b,.obs-foot b{color:var(--fg)}
+.ops-strip a:last-child,.obs-heading .obs-count,.obs-legend a:first-of-type,.obs-top em,.obs-asset b,.obs-meta span,.obs-foot b{margin-left:auto}
+.obs{color:var(--dim);font-size:12px;margin:14px 0}
+.obs-heading,.obs-legend,.obs-count{flex-wrap:wrap;gap:2px 16px}
+.obs-heading>b{font-size:14px}.obs-legend{padding:5px 0 7px}
+.obs i,.observatory i,.obs-selected,.obs-meta span{font-style:normal;color:var(--yel)}
+.obs-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.obs-tile{display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);text-decoration:none;height:183px;overflow:hidden;line-height:18px}
+.obs-tile:hover,.obs-tile:focus-visible{border-color:#eee}.obs-tile:hover .obs-foot b{color:var(--yel)}
+.obs-top,.obs-asset,.obs-meta,.obs-foot{padding:3px 8px;white-space:nowrap;gap:7px}
+.obs-top{border-bottom:1px solid #333;padding-block:4px}
+.obs-top span,.obs-asset strong,.obs-meta b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.obs-top em{color:#eee;font-style:normal}.obs-asset{padding-top:6px}
+.obs-asset strong{color:var(--fg);font-weight:normal}
+.obs-thumb{width:17px;height:17px;overflow:hidden;vertical-align:middle;position:relative;display:inline-grid;place-items:center;background:#242424;flex:none}
+.obs-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.obs-plot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);flex:1;min-height:0;gap:11px;padding:4px 8px}
+.obs-plot>div{position:relative;min-width:0;min-height:0}
+.obs-plot svg,.obs-none{position:absolute;inset:0;width:100%;height:100%}
+.obs-none{display:grid;place-items:center;color:var(--dim)}
+.obs-dots{font:12px/1 monospace;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(8,1fr);justify-items:center;align-items:center;color:#868686;overflow:hidden}
+.obs-dots i{color:var(--yel);font-size:9px}
+.obs-foot{border-top:1px dotted #343434;margin-top:auto}
+.obs-rule{padding:5px 10px;line-height:18px;margin:0}
+.obs-signals summary{padding:8px 0;cursor:pointer;color:var(--dim);border-block:1px solid var(--line)}
+.obs-signals summary:hover{color:#fff}
+.obs-signals .wins.scan{display:grid}
+.obs-focus{display:grid;grid-template-columns:1fr 1fr;gap:3vw;border-block:1px solid var(--line);margin:16px 0}
+.obs-focus>div{min-width:0}.obs-focus .obs-plot{height:134px;padding:0;gap:25px}
+.obs-focus .obs-dots{font-size:15px}.obs-focus .obs-dots i{font-size:12px}
+.observatory .actions{display:flex;flex-wrap:wrap;gap:5px 15px}
+.observatory .actions input{max-width:100%;min-width:0;width:270px}
+.observatory .scroll,#obs-test .scroll,#obs-table .scroll{max-width:100%;overflow:auto;scrollbar-width:thin}
+.observatory #obs-history .scroll{max-height:400px}
+.observatory h2 bdi{overflow-wrap:anywhere}
+#obs-test,#obs-table{min-width:0;margin-top:24px}#obs-table .obs-count{margin-bottom:10px}
+@media(max-width:1240px){.obs-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:940px){.obs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.obs-focus{display:block}}
+@media(max-width:670px){.obs-grid{grid-template-columns:minmax(0,1fr)}.obs-heading .obs-count,.obs-legend a:first-of-type,.ops-strip a:last-child{margin-left:0}.ops-strip{gap:4px 14px}.obs-legend,.obs-count{column-gap:11px}.obs-asset span:not(.obs-thumb){font-size:11px}}
+
+
+.obs-foot b[data-pulse]{font-size:11px;color:#eee;overflow:hidden;text-overflow:ellipsis}
+#obs-pulse{color:var(--dim);font-size:12px;min-height:20px}
+@media(min-width:1201px) and (max-width:1560px){#tabs a{gap:6px;padding-inline:9px}}
+@media(min-width:1201px) and (max-width:1380px){#tabs a{gap:5px;padding-inline:7px;font-size:12px}}

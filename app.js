@@ -51,6 +51,8 @@ const addr=a=>ext('https://solscan.io/account/'+a,short(a));
 const icon=()=>'<span class="badge"><img src="hostzero.png" alt=""></span>';
 const all=()=>state.list.flatMap(m=>m.rows||[]).sort((a,b)=>b.time-a.time);
 const focused=()=>state.list[state.index];
+const watch=makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,events:infectionRows});
+watch.init(watchRules);
 const periodButtons=()=>[1,5,15,60].map(n=>`<button data-tf="${n}" class="${state.period===n?'on':''}">${n===60?'1m':n+'s'}</button>`).join('');
 let update=()=>{};
 const channels=['overview','net flow','repeat buyers','active wallets','swaps','USD price','buy volume','sell volume'];
@@ -201,7 +203,7 @@ function annotations(c,bins,x,top,bottom){
 function header(){
  const rows=all(),stats=rows.length?metrics(rows):[];
  const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
- const right=[['trades','trades'],['web','web'],['archive','archive'],['training','training']];
+ const right=[['watch','observers'],['trades','trades'],['web','web'],['archive','archive'],['training','training']];
  const nav=[['','terminal'],['infections','infections'],['holders','holders'],['rewards','rewards'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
  const sec=({official:'ads',c:'ads',w:'infections',pad:'launch',terms:'docs',privacy:'docs'})[view];
  const section=typeof sec==='string'?sec:(nav.find(x=>x[0]===view)?.[0]||'');
@@ -227,13 +229,30 @@ function watchTrades(m){
  if(socketEnd||!m?.usdSol||document.hidden)return;
  socketEnd=HZStream.watch(m,rows=>{
   if(focused()!==m)return;
-  m.rows=HZStream.merge(m.rows,rows);
+  m.rows=HZStream.merge(m.rows,rows);rememberMarket(m,rows);
   if(paintTimer)return;
   paintTimer=setTimeout(()=>{paintTimer=0;if(focused()===m&&!document.hidden){header();update()}},200)
  },connected=>{
   streaming=connected;
   const tag=$('#market-mode');if(tag)tag.textContent=connected?'live':'sync'
  })
+}
+function rememberMarket(m,rows){
+  m.history=HZ.accumulate(m.history||[],rows,m.mint)
+}
+async function loadTape(m,token){
+  try{
+   const response=await fetch(cfg.endpoint+'/rest/v1/hz_chart?channel=eq.official&mint=eq.'+m.mint+'&pool=eq.'+m.pool+'&select=fills,checked_at',{headers:{apikey:cfg.reader},cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(5000)});
+   if(!response.ok||token!==cycle||focused()!==m)return;
+   const tape=(await response.json())[0],age=Date.now()-Date.parse(tape?.checked_at);
+   if(!(age>=-30000&&age<600000)||token!==cycle||focused()!==m)return;
+   const fills=HZ.parse(tape.fills,m);
+   if(!fills.length)return;
+   // Backfill only past the earliest trade already held. Never replace newer rows with the cached sample.
+   const older=fills.filter(f=>!m.history?.length||f.time<m.history.at(-1).time);
+   if(!older.length)return;
+   rememberMarket(m,older);m.rows=HZStream.merge(m.rows,older);header();update()
+  }catch{}
 }
 async function pull(){
  if(state.busy||document.hidden)return;
@@ -242,11 +261,10 @@ async function pull(){
   const now=Date.now();
   if(cfg.api)fetch(cfg.api+'/v1/dashboard',{signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{if(token===cycle)receive(d)}).catch(()=>{});
   if(!HZ.mint(cfg.market))return;
-  if(!focused()||now-state.updated>30000){
-   const data=await HZ.pub('tokens/'+cfg.market+'/pools?include=base_token,quote_token');
+  if(!focused()||now-state.updated>65000){
+   const match=await HZ.findMarket(cfg.market);
    if(token!==cycle)return;
-   const match=HZ.official(data,cfg.market);
-   if(!match){state.list=[];state.error='Waiting for a verified SOL pool.';return}
+   if(!match){stopTrades();state.list=[];state.error='Waiting for a verified SOL pool.';return}
    if(cfg.preview)match.symbol='TEST';const previous=focused();
    if(previous?.pool===match.pool)Object.assign(previous,match);
    else{stopTrades();state.list=[{...match,rows:[]}]}
@@ -254,10 +272,13 @@ async function pull(){
   }
   const m=focused();
   watchTrades(m);
+  if(!m.tapeRead||(!m.rows.length&&now-m.tapeRead>30000)){m.tapeRead=now;loadTape(m,token)}
+  if(m.lastPull&&now-m.lastPull<(streaming?29000:13000))return;
+  m.lastPull=now;
   const response=await HZ.pub('pools/'+m.pool+'/trades');
   if(token!==cycle)return;
-  m.rows=HZStream.merge(HZ.parse(response.data,m),m.rows.filter(r=>r.stream));state.error='';state.record=merged();observe();
- }catch{if(token===cycle)state.error='HostZero feed delayed. Retrying automatically.'}
+  const snapshotRows=HZ.parse(response.data,m);rememberMarket(m,snapshotRows);m.rows=HZStream.merge(snapshotRows,m.rows.filter(r=>r.stream));state.error='';state.record=merged();observe();
+ }catch{if(token===cycle)state.error=streaming?'Indexed history delayed · listening for confirmed swaps.':'HostZero feed delayed. Retrying automatically.'}
  finally{if(token===cycle){state.busy=false;if(HZ.mint(cfg.market)){header();update()}}}
 }
 function emptyClock(paint,ms){
@@ -272,12 +293,12 @@ function emptyClock(paint,ms){
 function drawBars(el,m){
  let pointer=null;
  const paint=canvas(el,(c,w,h)=>{
-  const narrow=w<510,period=state.period*1000,rows=m?.rows||[];
+  const narrow=w<510,period=state.period*1000,rows=m?.history?.length?m.history:m?.rows||[];
   c.font=narrow?'10px monospace':'11px monospace';
   const pad=6,r=w-(narrow?79:104),top=29,bottom=h-22,priceEnd=top+(bottom-top)*.69;
-  const bins=HZ.windowed(HZ.candles(rows,state.period),period,Math.max(12,Math.floor((r-pad)/9)),Date.now());
+  const bins=HZ.fit(HZ.candles(rows,state.period),period,Math.max(12,Math.floor((r-pad)/9)),Date.now());
   const step=(r-pad)/bins.length,x=i=>pad+(i+.5)*step,bars=bins.filter(b=>b.n);
-  el.dataset.bars=String(bars.length);const hi=Math.max(...bars.map(b=>b.h)),lo=Math.min(...bars.map(b=>b.l));
+  el.dataset.bars=String(bars.length);el.dataset.bins=String(bins.length);el.dataset.first=String(bins.findIndex(b=>b.n));const hi=Math.max(...bars.map(b=>b.h)),lo=Math.min(...bars.map(b=>b.l));
   const margin=Math.max((hi-lo)*.12,hi*.0001),upper=hi+margin,lower=Math.max(0,lo-margin),range=upper-lower;
   const y=v=>top+(upper-v)/range*(priceEnd-top);
   const peak=Math.max(0,...bars.map(b=>b.b+b.s)),volH=bottom-priceEnd-20;
@@ -301,7 +322,7 @@ function drawBars(el,m){
   if(current.n)text(c,sol(current.b+current.s)+'  ·  '+current.n+' swaps',pad+73,priceEnd+11,white);
   bins.forEach((b,i)=>{
    if(!b.n)return;
-   const xx=x(i),bw=Math.max(2,Math.floor(step*.64)),col=b.c>=b.o?'#efefef':red;
+   const xx=x(i),bw=Math.min(26,Math.max(2,Math.floor(step*.64))),col=b.c>=b.o?'#efefef':red;
    line(c,xx,y(b.h),xx,y(b.l),col);c.fillStyle=col;c.fillRect(xx-bw/2,Math.min(y(b.o),y(b.c)),bw,Math.max(1.5,Math.abs(y(b.o)-y(b.c))));
    if(peak){
     c.fillStyle='#888';c.fillRect(xx-bw/2,bottom,bw,-(b.b+b.s)/peak*volH);
@@ -331,10 +352,11 @@ function banner(){
 function live(draw){
  let unload=()=>{};
  update=()=>{
+  const focusCard=page.querySelector('[data-observe]:focus');
   if(page.querySelector('input:focus,select:focus')&&page.querySelector('#ledger tbody tr,#list tbody tr'))return;
   const pos=[...page.querySelectorAll('.scroll')].map(x=>[x.scrollTop,x.scrollLeft]);
   unload();const at=stop.length;
-  draw();const ends=stop.splice(at);unload=()=>ends.forEach(f=>f());
+  draw();if(focusCard?.isConnected)focusCard.focus({preventScroll:true});const ends=stop.splice(at);unload=()=>ends.forEach(f=>f());
   $$('#page .scroll').forEach((el,i)=>{if(pos[i]){el.scrollTop=pos[i][0];el.scrollLeft=pos[i][1]}});
  };
  stop.push(()=>{unload();update=()=>{}});update()
@@ -377,7 +399,7 @@ function trace(el,points,index){
  const paint=canvas(el,(c,w,h)=>{
   const left=7,right=w-(w>400?92:60),top=10,base=h-22;
   c.font=w>400?'11px monospace':'10px monospace';
-  const buckets=HZ.windowed(points,5000,Math.max(8,Math.floor((right-left)/7)),Date.now());
+  const buckets=HZ.fit(points,5000,Math.max(8,Math.floor((right-left)/7)),Date.now());
   const seen=buckets.filter(p=>p.values),values=seen.map(p=>p.values[index]);
   const hi=Math.max(...values),lo=Math.min(...values);
   const max=index===5?hi+(hi-lo||hi*.002)*.12:Math.max(hi,hi===0&&lo===0?1:0);
@@ -430,6 +452,7 @@ async function readOperator(){
   operatorStatus=data;
   if($('#operator-status'))$('#operator-status').innerHTML=operatorPanel();
   if($('#net-claims'))$('#net-claims').textContent=sol(data.claimed/1e9)+' SOL'
+  if($('.ops-strip'))$('.ops-strip').outerHTML=coordinatorStrip(infectionRows())
  }catch{}
 }
 function operatorPanel(){
@@ -474,7 +497,15 @@ function official(){
  <section><h2>03 / Invite</h2>Share your own link and follow verified branches and later buys.</section></div>
  <p>${link('infections','confirmed infections')} · ${link('ads/all','campaigns')} · ${link('launch','launch a coin')}</p></div>`
 }
+function coordinatorStrip(hits){
+ const d=operatorStatus, synced=d&&Date.now()-d.stamp<150000;
+ const money=v=>Number.isSafeInteger(v)?sol(v/1e9)+' SOL':'—';
+ return `<div class="ops-strip">${link('HZ.0','<b>HZ.0</b> coordinator')}<span>${!cfg.mint?'awaiting official mint':!synced?'awaiting operator update':esc(d.phase)}</span>
+ <span>queue <b>${synced?d.queued??'—':'—'}</b></span><span>stock <b>${synced&&d.inventory?esc(decimals(d.inventory,6)):'—'}</b></span>
+ <span>spent <b>${money(d?.spent)}</b></span><span>delivered <b>${hits.length}</b></span>${link('rewards','fee ledger')}</div>`
+}
 function home(){
+ const board=$('#obs'),expanded=$('.obs-signals')?.open??false;
  const market=focused(),rows=all(),points=series(rows),stats=points.at(-1)?.values||[],d=state.record?.metrics||{};
  const hits=infectionRows(),count=k=>hits.filter(r=>r.outcome===k).length;
  page.innerHTML=`<div class="home terminal">
@@ -484,6 +515,9 @@ function home(){
  <div class="official-link">${link('official',officialRoot()?'Join HostZero':'Official campaign')} · ${officialRoot()?ext('https://solscan.io/tx/'+officialRoot().signature,'verified Pump launch'):officialStatus()}</div></div>
  <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
+ ${coordinatorStrip(hits)}
+ ${board?'<div id="obs-placeholder"></div>':watch.board()}
+ <details class="obs-signals" ${expanded?'open':''}><summary>HostZero signals · 7 charts · 5s windows</summary>
  <div class="key d"><b>HostZero signals</b> · 5s windows　<em>◆</em> confirmed delivery　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
  <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> coordinator <em>network</em></div>
  <div class="brief"><b>Follow the first wallet.</b><p>Verified deliveries　<em>${hits.length}</em><br>Still holding　${count('holding')}<br>Exited　${count('exited')}</p></div>
@@ -491,7 +525,8 @@ function home(){
  ${channels.slice(1).map((title,j)=>`<a class="win" href="#/HZ.${j+1}"><div class="h"><b>HZ.${j+1}</b><span class="cut1">${title}</span><em>${stats.length?value(j+1,stats[j+1]):'— '+units[j+1]}</em></div>
  <div class="poolpick"><span class="str"><b>${cfg.preview?'TEST':'HostZero'} / SOL</b><span>5s · UTC</span></span>
  <canvas data-metric="${j+1}" aria-label="HostZero ${title}"></canvas></div>
- <div class="foot">${captions[j+1]}<b>inspect</b></div></a>`).join('')}</div></div>${banner()}`;
+ <div class="foot">${captions[j+1]}<b>inspect</b></div></a>`).join('')}</div></details></div>${banner()}`;
+ if(board)$('#obs-placeholder').replaceWith(board);
  mount(market);$$('[data-metric]').forEach(el=>trace(el,points,+el.dataset.metric))
 }
 
@@ -530,7 +565,7 @@ function coordinator(){
  page.innerHTML=`<div class="arch"><div class="big"><em>HZ.0</em> / coordinator</div><p>${policies[0][1]} ${link('training','review performance')}</p>
  <div class="hz-split"><div>${table(['window','signal','infected','bought more','holding'],groups)}</div>
  <div class="detail"><h2>How a wallet enters the count</h2><p>1. A signal points to an address.</p><p>2. A selection record explains the decision.</p><p>3. The first confirmed delivery adds the wallet. Later buys and exits change its outcome.</p>${link('infections','all infections')} · ${link('archive','event archive')}</div></div>
- ${agentLog(0)}</div>`
+ ${agentLog(0)}<h2>External markets</h2><p>These 12 observers never enroll wallets. ${link('watch','scan results')}</p>${watch.overview()}<div id="operator-status">${operatorPanel()}</div></div>`
 }
 
 
@@ -583,7 +618,7 @@ function training(){
  <p>Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
  ${table(['pool','buyers','repeat','share','buy SOL','sell SOL','net SOL'],report)}
  <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
- <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${banner()}</div>`
+ <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${watch.diagnostics()}${banner()}</div>`
 }
 
 function drafts(type){
@@ -777,6 +812,7 @@ async function loadBook(){
  finally{reading=false;if(repeatRead){repeatRead=false;loadBook()}}
 }
 function refreshViews(){
+ if(view==='watch'){watch.refresh();return}
  if(['launch','ads'].includes(view)&&part!=='all'||['docs','how','privacy','terms'].includes(view))return;
  if(view==='infections'||view==='archive'&&part==='infected'){refreshLedger?.();return}
  if(['official','c','holders','archive','pad','ads'].includes(view)){
@@ -1090,12 +1126,13 @@ function how(){
  ${steps.map(([title,body,k,t,fields],i)=>`<section><div><h2><u>${i+1}</u><span>${title}</span></h2><p>${body}</p>${link(k,t)}</div><div class="hp"><p class="d">record / ${String(i+1).padStart(2,'0')}</p>${table([],fields.map(x=>x.split('|')))}</div></section>`).join('')}</div>`
 }
 function render(){
- reset();page.replaceChildren();[view='',part='',sub='']=location.hash.replace(/^#\/?/,'').split('/');
+ reset();watch.reset();page.replaceChildren();[view='',part='',sub='']=location.hash.replace(/^#\/?/,'').split('/');
  header();
  const routes={'':home,infections,w:wallet,holders:records,archive:records,trades,web,training,pad:()=>listings(true),self:portrait};
  if(view==='archive'&&part==='infected')infections();
  else if((view==='launch'||view==='ads')&&part==='drafts')drafts(view);
  else if(view==='ads'&&part==='all')listings(false);
+ else if(view==='watch')watch.route(page,Number(part));
  else if(view==='official')official();
  else if(view==='c')detail();
  else if(view==='rewards')rewards();
@@ -1108,6 +1145,7 @@ function render(){
  else if(Object.hasOwn(routes,view))live(routes[view]);
  else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`;
  if(['launch','ads','pad','official','c','rewards'].includes(view))pending()
+ if(!view||view==='training'||view==='HZ.0')watch.read()
 }
 applyConfig({mint:cfg.mint,handle:cfg.x});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});
