@@ -434,9 +434,9 @@ function home(){
  const market=focused(),rows=all(),points=series(rows),stats=points.at(-1)?.values||[],d=state.record?.metrics||{};
  const hits=infectionRows(),count=k=>hits.filter(r=>r.outcome===k).length;
  page.innerHTML=`<div class="home terminal">
- <header><div><div class="big inf1">${link('infections',num(hits.length)+' wallets infected','headline')} with HostZero</div>
- <div class="inf2 d">${link('rewards','creator rewards')}: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch · <b>${count('bought')}</b> bought more</div>
- <p class="d">One wallet. How far can it spread? Follow each delivery, purchase and invitation. ${link('how','how it works')}</p>
+ <header><div><div class="big inf1"><em>One token.</em> How far can it spread?</div>
+ <div class="inf2 d">${link('infections',num(hits.length)+(hits.length===1?' wallet infected':' wallets infected'),'headline')} · <b>${count('bought')}</b> bought more · ${link('rewards','creator rewards')}: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch</div>
+ <p class="d">Follow each invitation, delivery and purchase across Solana. ${link('how','how it works')}</p>
  <div class="official-link">${link('official',officialRoot()?'Join HostZero':'Official campaign')} · ${officialRoot()?ext('https://solscan.io/tx/'+officialRoot().signature,'verified Pump launch'):officialStatus()}</div></div>
  <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
