@@ -1,38 +1,35 @@
-'use strict';
+﻿'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
-const hz=require('./engine.js');
-test('replay, lineage and round boundaries',()=>{
- const nodes=hz.tree(3,55,8,27);
- assert.deepEqual(nodes,hz.tree(3,55,8,27));
- assert.notDeepEqual(nodes,hz.tree(3,55,8,28));
- for(const n of nodes){
-  assert.equal(nodes[n.id],n);
-  assert.ok(n.g<=8);
-  assert.equal(hz.lineage(nodes,n.id).length,n.g+1);
-  if(n.id)assert.ok(nodes[n.parent].children.includes(n.id));
- }
+const fs=require('node:fs'),vm=require('node:vm');
+const H=require('./engine.js');
+test('correct open, close, extrema, volume sides and time buckets',()=>{
+ const rows=[{time:12000,price:6,sol:2,buy:true},{time:9000,price:8,sol:1,buy:false},{time:7000,price:5,sol:3,buy:true}];
+ assert.deepEqual(H.candles(rows,5),[{t:5000,o:5,h:8,l:5,c:8,b:3,s:1,n:2},{t:10000,o:6,h:6,l:6,c:6,b:2,s:0,n:1}]);
+ assert.equal(H.candles(rows,60).length,1);
+ assert.deepEqual(H.candles([],1),[]);
 });
-test('extinction, perfect branching and safety cap',()=>{
- assert.equal(hz.tree(3,0,8).length,1);
- assert.equal(hz.tree(2,100,8).length,511);
- assert.equal(hz.tree(5,100,8).length,1500);
+test('wallet overlap and repeat activity',()=>{
+ const {wallets,buys,sells}=H.rollup([{time:6,wallet:'a',buy:true,market:'one',sol:2},{time:5,wallet:'a',buy:true,market:'two',sol:1},{time:1,wallet:'b',buy:false,market:'two',sol:5}]);
+ assert.equal(wallets.length,2);assert.equal(wallets[0].markets.size,2);assert.equal(wallets[0].buys,2);assert.equal(buys,3);assert.equal(sells,5)
 });
-test('expectations and cost calculator',()=>{
- assert.equal(hz.series(3,55,8)[1].size,1.65);
- assert.equal(hz.series(2,50,8)[8].total,9);
- assert.equal(hz.budget(1,.001,80).count,800);
- assert.equal(hz.budget(1,0,80),null);
- assert.equal(hz.budget(-2,.001,100),null);
+test('filter duplicated fills, flagged trades, unrelated tokens and invalid prices',()=>{
+ const market={mint:'A'.repeat(44),symbol:'EXAMPLE'};
+ const row={id:'one',attributes:{tx_hash:'B'.repeat(88),tx_from_address:'C'.repeat(44),block_timestamp:'2026-04-01T01:00:00Z',from_token_address:'So11111111111111111111111111111111111111112',to_token_address:market.mint,kind:'buy',from_token_amount:'0.005',price_to_in_usd:'0.002'}};
+ const mutate=(id,x)=>({id,attributes:{...row.attributes,...x}});
+ const fills=H.parse([row,row,mutate('two',{is_anomalous:true}),mutate('three',{to_token_address:'Z'}),mutate('four',{price_to_in_usd:'NaN'})],market);
+ assert.equal(fills.length,1);assert.equal(fills[0].sol,.005);
 });
-test('document anchors and local assets',()=>{
+test('campaign cost limits',()=>{
+ assert.equal(H.budget(1,.001,80).count,800);
+ assert.equal(H.budget(1,0,80),null);
+ assert.equal(H.budget(-2,.001,100),null)
+});
+test('document links, unconfigured contract and local assets',()=>{
  const markup=fs.readFileSync('index.html','utf8');
  const js=fs.readFileSync('app.js','utf8');
  const docs=vm.runInNewContext(fs.readFileSync('guide.js','utf8')+'\nguide');
  for(const [,file] of markup.matchAll(/(?:src|href)="([^"?]+)/g))if(!file.startsWith('#'))assert.ok(fs.existsSync(file),file);
  for(const [,group,slug] of js.matchAll(/link\('(docs|terms|privacy)\/([\w-]+)'/g))assert.ok(docs[group].some(x=>x[0]===slug),slug);
- assert.equal(hz.strategies.length,8);
  assert.ok(markup.includes('X: <b>TBA')&&markup.includes('CA: <b>TBA'));
 });
