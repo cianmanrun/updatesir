@@ -131,3 +131,5 @@ dialog.review button:disabled{opacity:.55;cursor:wait}
 #ranking{margin-block:18px}
 #ranking .scroll{max-height:330px}
 
+
+#preview-mode.arch{margin:8px auto 0;padding:8px 12px;border:1px solid #813530;font:12px/1.6 monospace;overflow-wrap:anywhere;color:#ddd}#preview-mode em{color:#ff574c}
