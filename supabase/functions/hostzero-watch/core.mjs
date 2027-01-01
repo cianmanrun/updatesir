@@ -8,7 +8,7 @@ export function discover(feed) {
   if(!addr(a?.address)||!addr(t?.address)||id!=='solana_'+t.address||r.quote_token?.data?.id!=='solana_'+sol||
      !['pumpswap','pump-fun','pumpfun'].includes(r.dex?.data?.id)||t.address===sol||!(+a.reserve_in_usd>0))continue;
   const img=t.image_url||'';
-  markets.push({mint:t.address,pool:a.address,symbol:String(t.symbol||t.address.slice(0,6)).replace(/^\$/,'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,18),
+  markets.push({decimals:t.decimals,usdSol:+a.quote_token_price_usd||0,dex:r.dex.data.id,mint:t.address,pool:a.address,symbol:String(t.symbol||t.address.slice(0,6)).replace(/^\$/,'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,18),
    logo:/^https:\/\/(assets\.geckoterminal\.com|coin-images\.coingecko\.com)\//.test(img)?img.slice(0,260):'',
    cap:+a.market_cap_usd||0,fdv:+a.fdv_usd||0,created:Date.parse(a.pool_created_at)||null,tx:+a.transactions?.m5?.buys + +a.transactions?.m5?.sells||0});
  }
@@ -91,9 +91,9 @@ export function observe(channel,m,rows,previous,now) {
  }
  const count=evidence.filter(w=>w.hit).length,last=trades.at(-1);
  const {mint,pool,symbol,logo,cap,fdv,start,created}=m;
- const summary={mint,pool,symbol,logo,cap,fdv,start,created,test,at:now,n:evidence.length,count,from:trades[0]?.t,to:last?.t,price:last?.price,
+ const summary={source:m.source||"index",mint,pool,symbol,logo,cap,fdv,start,created,test,at:now,n:evidence.length,count,from:trades[0]?.t,to:last?.t,price:last?.price,
    marks:evidence.slice(0,96).map(x=>+x.hit).join(''),line:trades.filter((_,i)=>i===trades.length-1||i%Math.ceil(trades.length/48)===0).map(x=>x.price),
    last:evidence.find(x=>x.hit)?.a||evidence[0]?.a};
- const journal=[{at:now,mint,symbol,test,n:evidence.length,count,price:last?.price},...(previous?.journal||[])].slice(0,60);
+ const journal=[{source:summary.source,at:now,mint,symbol,test,n:evidence.length,count,price:last?.price},...(previous?.journal||[])].slice(0,60);
  return {channel,summary,journal,evidence,checked_at:new Date(now).toISOString()};
 }

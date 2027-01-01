@@ -93,7 +93,7 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   if(!m)return top+`<p class="obs-rule">${esc(rule(n))}</p><div class="obs-foot">${fault?'Feed delayed · retrying':loaded?'Awaiting pool sample':'Reading pool data…'}</div>`;
   return top+`<div class="obs-asset">${picture(m)}<strong>${asset(m)}</strong><span>${short(m.mint)}</span><b>${m.cap?'MC $'+compact(m.cap):m.fdv?'FDV $'+compact(m.fdv):'SOL pair'}</b></div>
     <div class="obs-plot"><div>${prices(m)}</div>${dots(m)}</div>
-    <div class="obs-meta"><b>${amount(m.price)}</b><span>${m.count?'◆ '+short(m.last):m.n?'no match':'no wallets'}</span></div>
+    <div class="obs-meta"><b>${m.source==='chain'?'≈ ':''}${amount(m.price)}</b><span>${m.count?'◆ '+short(m.last):m.n?'no match':'no wallets'}</span></div>
     <div class="obs-foot">${late(m)?'<em>stale</em> ':''}${time(m.at)} UTC <b data-pulse="${n}">${pulse(n,m)}</b></div>`
  }
  function summary(){
@@ -104,7 +104,7 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   return `<section id="obs" class="obs"><div class="obs-heading"><b>Market observers</b><span>Pump markets · external tokens</span><span class="obs-count">${summary()}</span></div>
   <div class="obs-legend"><span><i>◆</i> matches rule</span><span>○ other wallet</span><span>line = sampled price</span><span>footer = scan UTC / latest live swap</span><span>matches / wallets</span>${link('watch','all scans')} ${link('docs/agents','method')}</div>
   <div class="obs-grid">${ids.map(n=>`<a class="obs-tile" data-observe="${n}" href="#/watch/${n}" title="${esc(rule(n))}">${tile(n)}</a>`).join('')}</div>
-  <div class="obs-legend">External pools rotate in batches. Only signed joins enter the ${link('decisions','delivery queue')}. A match can affect order. Only finalized deliveries count. ${ext('https://www.geckoterminal.com/','GeckoTerminal')}</div></section>`
+  <div class="obs-legend">External pools rotate in batches. ≈ uses a sampled SOL/USD quote. Only signed joins enter the ${link('decisions','delivery queue')}. A match can affect order. Only finalized deliveries count. ${ext('https://www.geckoterminal.com/','GeckoTerminal')}</div></section>`
  }
  const score=a=>a&&a[1]?a[0]+' / '+a[1]+' · '+num(100*a[0]/a[1])+'%':'—';
  function overview(){
@@ -165,11 +165,11 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   if(lastText===text&&box.querySelector('.obs-focus'))return;
   lastText=text;
   box.innerHTML=`<div id="obs-pulse" data-pulse="${pageId}"></div><div class="obs-focus"><div><h2>${picture(m)} ${market(m)} · ${token(m)}</h2><div class="obs-plot"><div>${prices(m)}</div>${dots(m)}</div>
-    <p>${amount(m.price)} · ${m.count} matches / ${m.n} wallets · ${late(m)||fault?'<em>delayed</em> ':''}scan ${stamp(m.at)} UTC</p></div>
+    <p>${m.source==='chain'?'Solana · short sample · estimated USD ':'GeckoTerminal · '}${amount(m.price)} · ${m.count} matches / ${m.n} wallets · ${late(m)||fault?'<em>delayed</em> ':''}scan ${stamp(m.at)} UTC</p></div>
     <div><h2>How to read this scan</h2><p>Each mark represents one address, newest first, up to 96. <i>◆</i> meets this rule. ○ falls outside it. Price follows the sampled swaps from left to right.</p>
     <p>${m.n?time(m.from)+' – '+time(m.to)+' UTC · '+(overlap??'—')+' also in the confirmed HostZero ledger.':'No eligible swaps within the last hour.'} ${link('infections','check deliveries')}</p></div></div>`;
   ledger();
-  document.querySelector('#obs-history').innerHTML=table(['scan UTC','external token','mint','wallets','matched','last USD'],(rec.journal||[]).filter(j=>HZ.mint(j.mint)).map(j=>[stamp(j.at),asset(j),token(j),j.n,j.count,amount(j.price)]))
+  document.querySelector('#obs-history').innerHTML=table(['scan UTC','source','external token','mint','wallets','matched','last USD'],(rec.journal||[]).filter(j=>HZ.mint(j.mint)).map(j=>[stamp(j.at),j.source==='chain'?'Solana':'index',asset(j),token(j),j.n,j.count,(j.source==='chain'?'≈ ':'')+amount(j.price)]))
  }
  function refresh(){
   if(paused&&document.querySelector('#watch-detail'))return;

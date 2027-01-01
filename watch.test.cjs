@@ -64,3 +64,16 @@ test('rotation skips displayed mints even when only one observer gets fresh data
  assert.equal(assign({},prev,[],now)[1].mint,'0');
  assert.equal(assign({0:{rows}},prev,[],now-2000)[1].mint,'0')
 });
+
+test('direct observation respects SOL denomination and matches frontend log decoder',async()=>{
+ const {asTrade}=await import('./supabase/functions/hostzero-watch/chain.mjs');
+ const {observe}=await source;
+ const incoming=asTrade({id:'x',time:now,signature:'D'.repeat(88),wallet,market:mint,sol:.035,price:.1,buy:true});
+ const outgoing=asTrade({id:'y',time:now-2000,signature:'E'.repeat(88),wallet,market:mint,sol:.025,price:.1,buy:false});
+ const scan=observe(7,{...m,source:'chain'},[incoming,outgoing],null,now);
+ assert.equal(scan.summary.source,'chain');assert.equal(scan.summary.count,1);
+ assert.equal(scan.evidence[0].net,.01);
+ const file=fs.readFileSync('stream.js','utf8').replaceAll('\r','');
+ const decoder=file.slice(file.indexOf(' const pump='),file.indexOf(' function merge(')).trim();
+ assert.ok(fs.readFileSync('supabase/functions/hostzero-watch/chain.mjs','utf8').replace('export function decode','function decode').replaceAll('\r','').includes(decoder))
+});

@@ -24,7 +24,7 @@ create or replace function public.hz_watch_tick() returns void language plpgsql 
 declare tok uuid;
 begin
  update public.hz_watch_state set seq=seq+1,token=gen_random_uuid(),expires=now()+interval '18 seconds'
- where id=1 and coalesce(pause_until,now())<=now() returning token into tok;
+ where id=1 returning token into tok;
  if tok is null then return; end if;
  perform net.http_post(url:='https://pogzvrauvophhmeqxhsj.supabase.co/functions/v1/hostzero-watch',
   headers:='{"Content-Type":"application/json"}'::jsonb,body:=jsonb_build_object('ticket',tok),timeout_milliseconds:=17500);
