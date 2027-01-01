@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
@@ -32,4 +32,28 @@ test('document links, unconfigured contract and local assets',()=>{
  for(const [,file] of markup.matchAll(/(?:src|href)="([^"?]+)/g))if(!file.startsWith('#'))assert.ok(fs.existsSync(file),file);
  for(const [,group,slug] of js.matchAll(/link\('(docs|terms|privacy)\/([\w-]+)'/g))assert.ok(docs[group].some(x=>x[0]===slug),slug);
  assert.ok(markup.includes('X: <b>TBA')&&markup.includes('CA: <b>TBA'));
+});
+
+test('only accept exact HostZero mint paired with SOL, even when an unrelated pool is larger',()=>{
+ const mint='A'.repeat(44),foreign='B'.repeat(44),sol='So11111111111111111111111111111111111111112';
+ const make=(a,q,r)=>({relationships:{base_token:{data:{id:'solana_'+a}},quote_token:{data:{id:'solana_'+q}}},attributes:{address:a,reserve_in_usd:r}});
+ const bad={data:[make(foreign,sol,50000),make(mint,foreign,20000)]};
+ assert.equal(H.official(bad,mint),null);
+ const feed={data:[...bad.data,make(mint,sol,2)]};
+ assert.equal(H.official(feed,''),null);
+ assert.equal(H.official(feed,mint).pool,mint);
+ assert.equal(H.official(feed,mint).symbol,'HostZero');
+});
+test('reject records from other projects, foreign mints and unsigned listings',()=>{
+ const mint='A'.repeat(44),other='B'.repeat(44),signature='C'.repeat(88);
+ const row={mint,signature,project:'HostZero'};
+ const data={...row,holders:[row,{...row,mint:other},{...row,project:'other'}],launches:[{...row,mint:other,project:'other'},{...row,signature:null}],events:[{...row,mint:other}]};
+ assert.equal(H.dashboard(data,other),null);
+ const filtered=H.dashboard(data,mint);
+ assert.deepEqual(filtered.holders,[row]);assert.deepEqual(filtered.launches,[]);assert.deepEqual(filtered.events,[]);
+});
+test('no token discovery or secondary feed in the shipped frontend',()=>{
+ const js=fs.readFileSync('app.js','utf8');
+ assert.doesNotMatch(js,/dexes\/|token-profiles|dexscreener|worldwide trades|public market scan/i);
+ assert.match(js,/if\(!HZ.mint\(cfg.mint\)\)return/);
 });

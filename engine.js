@@ -6,7 +6,7 @@ const HZ=(()=>{
  const isSol='So11111111111111111111111111111111111111112';
  let retryAt=0;
  const pub=async path=>{
-  const cache=await globalThis.caches?.open('hostzero-market-v1').catch(()=>null);
+  const cache=await globalThis.caches?.open('hostzero-official-v2').catch(()=>null);
   const key=base+path;
   const hit=await cache?.match(key).catch(()=>null);
   if(hit&&Date.now()-Number(hit.headers.get('x-read'))<(path.endsWith('/trades')?28500:135000))return hit.json();
@@ -21,18 +21,23 @@ const HZ=(()=>{
   }
   return data;
  };
- function markets(data){
-  const list=[],seen=new Set();
-  const info=new Map(data.included?.filter(x=>x.type==='token').map(x=>[x.id,x.attributes]));
-  for(const pool of data.data){
-   const a=pool.attributes,t=info.get(pool.relationships.base_token.data.id);
-   if(!t||!mint(t.address)||!mint(a.address)||seen.has(t.address)||pool.relationships.quote_token.data.id!=='solana_'+isSol)continue;
-   const symbol=String(t.symbol).replace(/[^A-Za-z0-9._-]/g,'').slice(0,14);
-   if(!symbol||/^sir$/i.test(symbol))continue;
-   seen.add(t.address);
-   list.push({pool:a.address,mint:t.address,symbol,image:/^https:\/\/assets\.geckoterminal\.com\/[a-zA-Z0-9/_.-]+$/.test(t.image_url)?t.image_url:'',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd,volume:+a.volume_usd.h24,change:+a.price_change_percentage.h1,created:Date.parse(a.pool_created_at),tx:a.transactions});
-  }
-  return list
+ function official(data,expected){
+  if(!mint(expected))return null;
+  const pools=(data?.data||[]).filter(p=>p.relationships?.base_token?.data?.id==='solana_'+expected&&p.relationships?.quote_token?.data?.id==='solana_'+isSol&&mint(p.attributes?.address));
+  const a=pools.sort((a,b)=>(+b.attributes.reserve_in_usd||0)-(+a.attributes.reserve_in_usd||0))[0]?.attributes;
+  return a?{pool:a.address,mint:expected,symbol:'HostZero',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd}:null
+ }
+ function dashboard(data,expected){
+  if(data?.project!=='HostZero'||data.mint!==(expected||null))return null;
+  const own=row=>row?.project==='HostZero'&&mint(row.mint)&&sig(row.signature);
+  const official=row=>row?.mint===expected&&mint(expected)&&(!row.project||row.project==='HostZero');
+  const entries=(key,check)=>Array.isArray(data[key])?data[key].filter(check):[];
+  const launches=entries('launches',own),campaigns=entries('campaigns',own);
+  const allowed=new Set(campaigns.map(r=>r.mint));
+  return {launches,campaigns,metrics:mint(expected)?data.metrics:null,
+   outcomes:entries('outcomes',r=>r?.project==='HostZero'&&allowed.has(r.mint)),
+   events:entries('events',official),holders:entries('holders',official),
+   history:entries('history',official),rewards:entries('rewards',official)}
  }
  function parse(rows,market){
   const seen=new Set(),out=[];
@@ -70,7 +75,7 @@ const HZ=(()=>{
   }
   return {wallets:[...wallets.values()],buys,sells}
  }
- return {mint,sig,pub,markets,parse,candles,budget,rollup};
+ return {mint,sig,pub,official,dashboard,parse,candles,budget,rollup};
 })();
 if(typeof module!=='undefined')module.exports=HZ;
 

@@ -1,6 +1,6 @@
 # HostZero
 
-A Solana terminal for exploring trading activity and preparing token distribution campaigns. The homepage uses public PumpSwap data via GeckoTerminal. Public markets are separate from the HostZero launch registry.
+A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.
 
 ## Run
 
@@ -8,11 +8,9 @@ Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open ht
 
 ## Market feed
 
-The scanner selects up to seven distinct symbols paired with SOL. The headline counts deduplicated wallets and observed fills from the most recent pool windows. These are neither lifetime totals nor platform launch metrics. Market identity is the mint and pool address. Pool rankings can change. The official mint, if configured and indexed with a supported SOL pair, takes priority.
+The terminal requests no market data until its mint is configured. With an official mint, it reads only the matching SOL pair with the largest reported USD reserves. Each fill must carry both expected mint addresses. No global pool discovery or unrelated fallback feeds are used. If the source fails, only previously verified same-mint data can remain visible, with a delay notice.
 
-Timestamps link to Solscan. Candles are calculated from available swaps in 1, 5, 15 or 60 second buckets. Missing periods are omitted. Quotes, FDV, volume, repeat activity, contact estimates and token rewards have different meanings. The guide describes the denominators.
-
-Public API responses can be delayed. The terminal batches requests and caches recent public responses, pauses in hidden tabs and backs off after rate limiting. Snapshot bars show cumulative buys and sells by lookback period if swaps are unavailable. If initial pool discovery fails, the app requests SOL pairs from public DEX Screener profiles. It labels the fallback and keeps individual trades separate. For high traffic use a dedicated market proxy with upstream cache and quota management. Change the endpoint and CSP together.
+Seven five-second plots show different metrics of this one asset. Header totals span the observed fills, not the token lifetime. Each trade time links to Solscan.
 
 ## HostZero integration
 
@@ -20,7 +18,7 @@ Set `window.HOSTZERO` in config.js. Keep unannounced values empty. `mint` is the
 
 ### GET /v1/dashboard
 
-Return JSON with project "HostZero" and mint equal to the configured address or null when unset. Values are scoped to this product. Include only finalized, verified records and ensure fields are correctly typed before publishing. Use an empty array for an empty collection.
+Return JSON with project "HostZero" and mint equal to the configured address or null when unset. Values are scoped to this product. For every launch, campaign and outcome, include project equal to HostZero and the relevant community mint. Outcomes must match a listed campaign. Every holder, event, history and reward entry needs the official mint. Reject unrelated records at ingestion as well. Include only finalized, verified records and ensure fields are correctly typed before publishing. Use an empty array for an empty collection.
 
 | Field | Fields per object |
 | --- | --- |

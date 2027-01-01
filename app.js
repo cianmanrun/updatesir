@@ -39,6 +39,7 @@ function line(c,x,y,a,b,color='#363636'){c.strokeStyle=color;c.beginPath();c.mov
 function text(c,s,x,y,ink=gray,align='left'){c.fillStyle=ink;c.textAlign=align;c.fillText(s,x,y)}
 const state={list:[],index:0,period:5,error:'',busy:false,record:null,updated:0};
 const cfg=window.HOSTZERO;
+if('caches' in window)caches.delete('hostzero-market-v1').catch(()=>{});
 const compact=n=>new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(n);
 const usd=n=>'$'+(+n).toLocaleString('en-US',{maximumSignificantDigits:5});
 const short=a=>a.slice(0,5)+'…'+a.slice(-4);
@@ -47,17 +48,23 @@ const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
 const ext=(url,t)=>'<a target="_blank" rel="noopener noreferrer" href="'+url+'">'+t+'</a>';
 const tx=r=>ext('https://solscan.io/tx/'+r.signature,time(r.time));
 const addr=a=>ext('https://solscan.io/account/'+a,short(a));
-const icon=m=>`<span class="badge" aria-hidden="true">${m.symbol[0]}${m.image?'<img referrerpolicy="no-referrer" alt="" src="'+m.image+'">':''}</span>`;
-document.addEventListener('error',e=>{if(e.target.matches?.('.badge img'))e.target.remove()},true);
+const icon=()=>'<span class="badge"><img src="hostzero.png" alt=""></span>';
 const all=()=>state.list.flatMap(m=>m.rows||[]).sort((a,b)=>b.time-a.time);
 const focused=()=>state.list[state.index];
 const periodButtons=()=>[1,5,15,60].map(n=>`<button data-tf="${n}" class="${state.period===n?'on':''}">${n===60?'1m':n+'s'}</button>`).join('');
 let update=()=>{};
-const channels=['overview','order flow','repeat buyers','wallet activity','trade pace','market overlap','buy pressure','sell pressure'];
+const channels=['overview','net flow','repeat buyers','active wallets','swaps','USD price','buy volume','sell volume'];
+const units=['','SOL','wallets','wallets','fills','USD','SOL','SOL'];
+const descriptions=['Wallet connections to the official HostZero pool.','Buy volume minus sell volume, measured in SOL.','Distinct wallets with at least two buy fills in the window.','Distinct addresses observed on either side of a swap.','Number of individual swap fills in the window.','Last observed execution price in USD.','SOL spent acquiring HostZero.','SOL received selling HostZero.'];
+function metrics(rows){
+ const {wallets,buys,sells}=HZ.rollup(rows);
+ return [wallets.length,buys-sells,wallets.filter(w=>w.buys>1).length,wallets.length,rows.length,rows[0]?.price,buys,sells];
+}
+function value(i,n){return n==null?'TBA':i===5?usd(n):[1,6,7].includes(i)?sol(n)+' SOL':num(n)}
 function header(){
- const list=state.list,rows=all();
- const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(i?(list[i-1]?.symbol||''):num(rows.length))+'</em>'])];
- const right=[['trades','worldwide trades'],['web','web'],['archive','archive'],['training','training']];
+ const rows=all(),stats=rows.length?metrics(rows):[];
+ const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+value(i,stats[i])+'</em>'])];
+ const right=[['trades','trades'],['web','web'],['archive','archive'],['training','training']];
  const nav=[['','terminal'],['holders','holders'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
  const sec=({pad:'launch',terms:'docs',privacy:'docs'})[view];
  const section=typeof sec==='string'?sec:(nav.find(x=>x[0]===view)?.[0]||'');
@@ -74,79 +81,27 @@ function header(){
  $$('#tabs .on,#secs .on').forEach(a=>a.setAttribute('aria-current','page'));
  document.title='HostZero'+(view?' · '+(group?.find(x=>x[0]===key)?.[1]||view.slice(0,20)):'');
 }
-async function backup(){
- const source=async route=>{
-  const r=await fetch('https://api.dexscreener.com/'+route,{signal:AbortSignal.timeout(9000),credentials:'omit',referrerPolicy:'no-referrer'});
-  if(!r.ok)throw Error('Secondary market feed unavailable');
-  return r.json()
- };
- const profiles=await source('token-profiles/latest/v1');
- const keys=[cfg.mint,...profiles.filter(x=>x.chainId==='solana').map(x=>x.tokenAddress)].filter(HZ.mint).slice(0,30);
- if(!keys.length)return;
- const pairs=await source('tokens/v1/solana/'+keys.join(','));
- const list=[];
- for(const r of pairs.sort((a,b)=>(+b.volume?.h24||0)-(+a.volume?.h24||0))){
-  if(r.chainId!=='solana'||!HZ.mint(r.pairAddress)||!HZ.mint(r.baseToken?.address)||r.quoteToken?.address!=='So11111111111111111111111111111111111111112'||!r.txns?.m5||!(+r.priceUsd>0))continue;
-  const symbol=String(r.baseToken.symbol||'').replace(/[^A-Za-z0-9._-]/g,'').slice(0,14);
-  if(!symbol||/^sir$/i.test(symbol)||list.some(m=>m.symbol===symbol))continue;
-  const image=String(r.info?.imageUrl||'');
-  list.push({pool:r.pairAddress,mint:r.baseToken.address,symbol,price:+r.priceUsd,tx:r.txns,volume:+r.volume.h24,cap:+r.marketCap,fdv:+r.fdv,change:+r.priceChange?.h1||0,image:image.startsWith('https://cdn.dexscreener.com/')?encodeURI(image):'',rows:[],failed:true,checked:Date.now(),secondary:true});
-  if(list.length===7)break
- }
- if(list.length){state.index=0;state.list=list;header();update()}
-}
-function poolSummary(m){
- if(!m?.tx)return banner();
- return table(['lookback','buys','sells','total'],Object.entries(m.tx).filter(([k])=>/^[hm][0-9]+$/.test(k)).map(([k,v])=>[k.slice(1)+k[0],num(v.buys),num(v.sells),num(v.buys+v.sells)]))+'<p class="d">Rolling pool totals · individual swaps '+(m.failed?'delayed, retrying.':'loading…')+'</p>'
-}
-function poolUrl(m){return m.secondary?'https://dexscreener.com/solana/'+m.pool:'https://www.geckoterminal.com/solana/pools/'+m.pool}
+function poolUrl(m){return 'https://www.geckoterminal.com/solana/pools/'+m.pool}
 async function pull(){
  if(state.busy||document.hidden)return;
  state.busy=true;
  try{
   const now=Date.now();
-  if(cfg.api)fetch(cfg.api+'/v1/dashboard',{signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{if(d.project!=='HostZero'||d.mint!==(cfg.mint||null))throw Error();state.record=d;if(['holders','archive','pad'].includes(view)||view==='ads'&&part==='all'){if(!page.querySelector('input:focus,select:focus'))render()}else update()}).catch(()=>{state.record=null;update()});
-  if(!state.list.length||now-state.updated>180000){
-   const feed=await HZ.pub('dexes/pumpswap/pools?include=base_token,quote_token');
-   const parsed=HZ.markets(feed),unique=new Map();
-   if(HZ.mint(cfg.mint)){
-    try{
-     const official=HZ.markets(await HZ.pub('tokens/'+cfg.mint+'/pools?include=base_token,quote_token')).find(m=>m.mint===cfg.mint);
-     if(official)parsed.unshift(official);
-    }catch{state.error='Official pool unavailable.'}
-   }
-   for(const m of parsed)if(!unique.has(m.symbol.toUpperCase()))unique.set(m.symbol.toUpperCase(),m);
-   const markets=Array.from(unique.values()).slice(0,7);
-   if(!markets.length)throw Error('No pools available');
-   const selected=focused()?.mint;
-   state.list=markets.map(m=>{const previous=state.list.find(x=>x.pool===m.pool);return {...previous,...m,secondary:false,checked:previous?.secondary?0:previous?.checked,rows:previous?.rows||[]}});
-   state.index=Math.max(0,state.list.findIndex(m=>m.mint===selected));
-   state.updated=now;state.error=HZ.mint(cfg.mint)&&!state.list.some(m=>m.mint===cfg.mint)?'Official pool unavailable. Viewing public markets.':'';header();update();
+  if(cfg.api)fetch(cfg.api+'/v1/dashboard',{signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{state.record=HZ.dashboard(d,cfg.mint);if(['holders','archive','pad'].includes(view)||view==='ads'&&part==='all'){if(!page.querySelector('input:focus,select:focus'))render()}else update()}).catch(()=>{state.record=null;update()});
+  if(!HZ.mint(cfg.mint))return;
+  if(!focused()||now-state.updated>135000){
+   const data=await HZ.pub('tokens/'+cfg.mint+'/pools?include=base_token,quote_token');
+   const match=HZ.official(data,cfg.mint);
+   if(!match){state.list=[];state.error='Waiting for a verified HostZero / SOL pool.';return}
+   const previous=focused();
+   state.list=[{...match,rows:previous?.pool===match.pool?previous.rows:[]}];
+   state.updated=now;
   }
-  const sorted=[focused(),...state.list.filter(x=>x!==focused()).sort((a,b)=>(a.checked||0)-(b.checked||0))];
-  const targets=sorted.filter((m,i)=>!m.checked||now-m.checked>(m.failed?60000:i?96000:30000));
-  const refresh=async m=>{
-   try{
-    const data=await HZ.pub('pools/'+m.pool+'/trades');
-    m.rows=HZ.parse(data.data,m);m.failed=false
-   }catch{m.failed=true}
-   m.checked=Date.now()
-  };
-  if(targets.length){
-   await Promise.all(targets.slice(0,2).map(refresh));
-   if(!cfg.mint&&focused()?.failed&&!focused().rows.length&&state.list.some(m=>m.rows.length))state.index=state.list.findIndex(m=>m.rows.length);
-   header();update();
-   for(let i=2;i<targets.length;i+=2){
-    await new Promise(resolve=>setTimeout(resolve,480));
-    if(document.hidden)break;
-    await Promise.all(targets.slice(i,i+2).map(refresh));header();update()
-   }
-  }
- }catch{
-  if(!state.list.length)try{await backup()}catch{}
-  state.error=focused()?.secondary?'DEX Screener · Solana pool totals · individual swaps delayed, retrying.':'Market feed unavailable. Retrying automatically.';update()
- }
- finally{state.busy=false}
+  const m=focused();
+  const response=await HZ.pub('pools/'+m.pool+'/trades');
+  m.rows=HZ.parse(response.data,m);state.error='';
+ }catch{state.error='HostZero feed delayed. Retrying automatically.'}
+ finally{state.busy=false;if(HZ.mint(cfg.mint)){header();update()}}
 }
 function drawBars(el,m,small=false){
  let hover=-1;
@@ -156,17 +111,11 @@ function drawBars(el,m,small=false){
   const low=Math.min(...bins.map(b=>b.l)),high=Math.max(...bins.map(b=>b.h)),span=(high-low)||low*.001;
   const step=(r-pad)/Math.max(1,bins.length),x=i=>pad+(i+.5)*step,y=v=>top+(high-v+(high===low?span/2:0))*(bottom-top)*.63/span;
   if(!small)for(let i=0;i<=4;i++){const yy=top+(bottom-top)*.63*i/4;line(c,pad,yy,r,yy,'#202020');if(bins.length&&high>low)text(c,usd(high-span*i/4),r+6,yy)}
-  if(!bins.length&&m?.tx?.m5){
-   const series=['m5','m15','m30','h1','h6','h24'].filter(k=>m.tx[k]);
-   const width=Math.max(10,w-138),step=Math.min(36,(h-18)/series.length);
-   series.forEach((k,i)=>{
-    const v=m.tx[k],yy=12+i*step,split=width*v.buys/Math.max(1,v.buys+v.sells);
-    text(c,k.slice(1)+k[0],5,yy,gray);c.fillStyle='#ccc';c.fillRect(40,yy-3,split,6);c.fillStyle=red;c.fillRect(40+split,yy-3,width-split,6);
-    text(c,compact(v.buys)+' / '+compact(v.sells),w-4,yy,white,'right')
-   });
-   text(c,'buys / sells · pool totals',6,h-8,gray);return
+  if(!bins.length){
+   for(let i=0;i<=8;i++)line(c,pad+i*(r-pad)/8,top,pad+i*(r-pad)/8,bottom,'#151515');
+   line(c,pad,bottom,r,bottom,'#333');
+   text(c,'TBA',(pad+r)/2,h*.45,gray,'center');return
   }
-  if(!bins.length){text(c,m?.failed?'Feed unavailable':m?.checked?'No swaps in this window':'Reading swaps…',pad+6,h/2);return}
   const max=Math.max(...bins.map(b=>b.b+b.s));
   if(small)c.font='10px monospace';
   bins.forEach((b,i)=>{
@@ -199,9 +148,8 @@ function ledgerRows(rows,wide=false){
  return table(wide?['time UTC','wallet','side','coin','SOL','USD price','source']:['time UTC','trade','SOL','USD price','wallet'],rows.map(r=>[tx(r),...(wide?[addr(r.wallet)]:[]),r.buy?'<b>buy</b>':'<em>sell</em>',...(wide?[icon(state.list.find(m=>m.mint===r.market))+r.symbol]:[]),sol(r.sol),usd(r.price),wide?ext('https://solscan.io/tx/'+r.signature,'Solscan'):addr(r.wallet)]))
 }
 function banner(){
- return `<p class="d note">${state.error||'PumpSwap · public markets via '+ext('https://www.geckoterminal.com/solana','GeckoTerminal')+' · latest swaps per pool · UTC'} ${!state.error&&state.list.some(x=>x.failed)?' · partial feed, retrying':''}</p>`
+ return `<p class="d note">${state.error||(!HZ.mint(cfg.mint)?'HostZero / SOL · CA: TBA':!all().length?'Waiting for HostZero swaps.':'HostZero / SOL · latest swaps · UTC · '+ext(poolUrl(focused()),'GeckoTerminal'))}</p>`
 }
-
 function live(draw){
  let unload=()=>{};
  update=()=>{
@@ -214,11 +162,11 @@ function live(draw){
  stop.push(()=>{unload();update=()=>{}});update()
 }
 function charts(m){
- return `<div class="chart"><div class="cap">${m?icon(m):''}<b>${m?.symbol||'Solana'}</b><b>${m?usd(m.rows[0]?.price||m.price):''}</b>
- <span class="tf">${m?.rows.length?periodButtons():'pool totals'}</span><span class="d e hide">● buys　<em>●</em> sells</span></div>
- <div class="cv"><canvas id="market" aria-label="Execution prices and traded SOL by interval"></canvas></div></div>
- <div class="feed"><div class="cap"><b>${m?.symbol||'Pool'} / SOL</b><span class="d">${m?.cap?'cap $'+compact(m.cap):m?.fdv?'FDV $'+compact(m.fdv):''}</span><span class="e">${m?ext(poolUrl(m),'pool')+' · ':''}${link('trades','worldwide trades')}</span></div>
- <div class="rows">${m?.rows?.length?ledgerRows(m.rows):poolSummary(m)}</div></div>`
+ return `<div class="chart"><div class="cap">${icon()}<b>HostZero</b><b>${m?.price?usd(m.rows[0]?.price||m.price):'TBA'}</b>
+ <span class="tf">${periodButtons()}</span><span class="d e hide">● buys　<em>●</em> sells</span></div>
+ <div class="cv"><canvas id="market" aria-label="HostZero execution prices and traded SOL"></canvas></div></div>
+ <div class="feed"><div class="cap"><b>HostZero / SOL</b><span class="d">${m?.cap?'cap $'+compact(m.cap):m?.fdv?'FDV $'+compact(m.fdv):'cap TBA'}</span><span class="e">${m?ext(poolUrl(m),'pool')+' · ':''}${link('trades','all trades')}</span></div>
+ <div class="rows">${ledgerRows(m?.rows||[])}${m?.rows.length?'':'<div class="empty-feed">'+esc(state.error||'TBA')+'</div>'}</div></div>`
 }
 function mount(m){
  const chart=$('#market');let end;
@@ -230,35 +178,54 @@ function mount(m){
  paint();stop.push(()=>end());
  $$('[data-tf]').forEach(b=>b.onclick=()=>{state.period=+b.dataset.tf;$$('[data-tf]').forEach(a=>a.classList.toggle('on',a===b));paint()})
 }
+function series(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const key=Math.floor(row.time/5000)*5000;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(row)
+ }
+ return Array.from(groups,([t,r])=>({t,values:metrics(r)})).reverse()
+}
+function trace(el,points,index){
+ canvas(el,(c,w,h)=>{
+  for(let j=1;j<4;j++)line(c,3,h*j/4,w-3,h*j/4,'#1e1e1e');
+  for(let j=1;j<8;j++)line(c,w*j/8,4,w*j/8,h-4,'#161616');
+  const values=points.slice(-Math.floor(w/7)).map(p=>p.values[index]);
+  if(!values.length){text(c,'TBA',w/2,h/2,'#777','center');return}
+  const max=Math.max(...values,0),min=Math.min(...values,0),range=max-min||1;
+  const y=v=>h-9-(v-min)/range*(h-18);
+  let prev;
+  values.forEach((v,k)=>{
+   const x=w-8-(values.length-1-k)*7,yy=y(v);
+   if(prev)line(c,prev[0],prev[1],x,yy,'#ddd');
+   for(let z=y(0);Math.abs(yy-z)>7;z+=yy>z?8:-8)text(c,'○',x,z,v<0?'#ab3630':'#787878','center');
+   c.fillStyle=v<0?red:'#fff';c.fillRect(x-1,yy-1,3,3);prev=[x,yy]
+  })
+ })
+}
 function home(){
- const market=focused(),rows=all(),summary=HZ.rollup(rows),metrics=state.record?.metrics;
+ const market=focused(),rows=all(),stats=rows.length?metrics(rows):[],points=series(rows),metricsData=state.record?.metrics;
  page.innerHTML=`<div class="home terminal">
  <header><div><div class="big inf1"><em>One wallet.</em> How far can it spread?</div>
- <div class="inf2 d">public wallets: <b>${rows.length?num(summary.wallets.length):'—'}</b> · swaps: <b>${rows.length?num(rows.length):'—'}</b> · pools reporting: <b>${state.list.filter(m=>m.rows.length).length}/${state.list.length||'—'}</b></div>
+ <div class="inf2 d">active wallets: <b>${value(3,stats[3])}</b> · swaps: <b>${value(4,stats[4])}</b> · repeat buyers: <b>${value(2,stats[2])}</b></div>
  <p class="d">HostZero follows a token from its first wallet to the next. Who just received it, who bought more, and who brought someone else in? ${link('how','How it works')}</p></div>
- <div class="price"><span>confirmed hosts　${link('holders','details')}</span><b>${esc(metrics?.hosts??'—')}</b><span>creator rewards</span><b>${esc(metrics?.rewardsSol??'—')} SOL</b><span>distribution cost　${link('docs/money','rules')}</span><b>${esc(metrics?.costSol??'—')} SOL</b></div></header>
+ <div class="price"><span>confirmed hosts　${link('holders','details')}</span><b>${esc(metricsData?.hosts??'TBA')}</b><span>creator rewards</span><b>${esc(metricsData?.rewardsSol??'TBA')} SOL</b><span>distribution cost　${link('docs/money','rules')}</span><b>${esc(metricsData?.costSol??'TBA')} SOL</b></div></header>
  ${charts(market)}
- <div class="key d"><b>Public market scan</b> · select a pool　<b>○</b> buys　<em>×</em> sells　<span class="y">▲</span> high volume　<span class="e">${link('pad','HostZero launches')} · ${link('web','wallet map')}</span></div>
- <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> coordinator <em>network</em></div>
- <div class="brief">${rows.length?`<b>${num(summary.wallets.length)} wallets</b> traded across ${state.list.filter(m=>m.rows.length).length} pools. ${num(summary.wallets.filter(w=>w.markets.size>1).length)} appeared in more than one.<p>Buy volume　<b>${num(summary.buys)} SOL</b><br>Sell volume <em>${num(summary.sells)} SOL</em></p>`:state.error||'Reading public pool activity…'}</div>
- <div class="foot">wallet overlap <b>inspect</b></div></a>
- ${state.list.map((m,i)=>{
- const r=m.rows,stats=HZ.rollup(r),w=stats.wallets.length,last=r[0];
- const across=new Set(summary.wallets.filter(a=>a.markets.size>1).map(a=>a.wallet));
- const signals=['net '+sol(stats.buys-stats.sells)+' SOL',stats.wallets.filter(a=>a.buys>1).length+' repeat',w+' wallets',r.length?num(60000*r.length/Math.max(1000,last.time-r.at(-1).time))+'/min':'—',stats.wallets.filter(a=>across.has(a.wallet)).length+' shared',sol(stats.buys)+' SOL',sol(stats.sells)+' SOL'];
- return `<div class="win ${i===state.index?'focus':''}"><div class="h">${link('HZ.'+(i+1),'HZ.'+(i+1))} <span class="cut1">${channels[i+1]}</span><em>${w?signals[i]:m.secondary?'DEX Screener':'PumpSwap'}</em></div>
- <button class="poolpick" data-pool="${i}" aria-label="Chart ${m.symbol}" aria-pressed="${i===state.index}"><span class="str">${icon(m)}<b>${m.symbol}</b>　${m.failed?'pool totals':!m.checked?'reading…':num(r.length)+' swaps'} <span>${num(m.change)}% 1h</span></span>
- <canvas aria-label="${m.symbol} price and order flow"></canvas>
- <span class="str">${last?`<span class="y">${short(last.wallet)}</span> ${last.buy?'bought':'sold'} ${sol(last.sol)} SOL <span>${time(last.time)}</span>`:m.failed?'Trade feed delayed · retrying':'Waiting for swaps'}</span></button>
- <div class="foot">24h volume　<b>$${compact(m.volume)}</b> ${link('HZ.'+(i+1),'inspect')}</div></div>`
- }).join('')}</div></div>${banner()}`;
- mount(market);
- $$('[data-pool]').forEach(b=>{drawBars(b.querySelector('canvas'),state.list[b.dataset.pool],true);b.onclick=()=>{state.index=+b.dataset.pool;render();if(innerWidth<1100)$('#market').scrollIntoView({block:'center'})}})
+ <div class="key d"><b>HostZero activity</b> · five-second intervals　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
+ <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> overview <em>HostZero</em></div>
+ <div class="brief">Active wallets　<b>${value(3,stats[3])}</b><br>Repeat buyers　<b>${value(2,stats[2])}</b><p>Buy volume　<b>${value(6,stats[6])}</b><br>Sell volume <em>${value(7,stats[7])}</em></p></div>
+ <div class="foot">wallet map <b>inspect</b></div></a>
+ ${channels.slice(1).map((title,j)=>`<a class="win" href="#/HZ.${j+1}"><div class="h"><b>HZ.${j+1}</b><span class="cut1">${title}</span><em>${value(j+1,stats[j+1])}</em></div>
+ <div class="poolpick"><span class="str">${icon()}<b>HostZero</b><span>${units[j+1]} / 5s</span></span>
+ <canvas data-metric="${j+1}" aria-label="HostZero ${title}"></canvas></div>
+ <div class="foot">${rows.length?time(rows[0].time)+' UTC':'TBA'}<b>inspect</b></div></a>`).join('')}</div></div>${banner()}`;
+ mount(market);$$('[data-metric]').forEach(el=>trace(el,points,+el.dataset.metric))
 }
 const sol=x=>Number(x.toPrecision(4)).toString();
 function trades(){
  const rows=all();
- page.innerHTML=`<div class="arch"><div class="big"><em>${num(rows.length)} swaps</em> on Solana</div>${banner()}
+ page.innerHTML=`<div class="arch"><div class="big"><em>${rows.length?num(rows.length):"TBA"} HostZero swaps</em> on Solana</div>${banner()}
  <div class="actions"><input id="query" type="search" placeholder="wallet, ticker, mint or signature" aria-label="search trades"><select id="side" aria-label="side"><option>all</option><option>buy</option><option>sell</option></select><button id="export">export JSON</button><span id="count"></span></div><div id="ledger"></div></div>`;
  const run=()=>{const q=$('#query').value.toLowerCase(),f=$('#side').value;const found=rows.filter(r=>(f==='all'||(r.buy?'buy':'sell')===f)&&[r.wallet,r.symbol,r.market,r.signature].some(v=>v.toLowerCase().includes(q)));$('#count').textContent=found.length+' matches';$('#ledger').innerHTML=ledgerRows(found,true);$('#export').onclick=()=>download('HostZero-swaps',found)};
  $('#query').value=filters.query;$('#side').value=filters.side;
@@ -267,50 +234,50 @@ function trades(){
 const filters={query:'',side:'all'};
 function agent(i){
  if(!i)return web();
- const m=state.list[i-1];if(!m){page.innerHTML='<p>Reading public pool activity…</p>'+banner();return}
- const rows=m.rows,{wallets,buys,sells}=HZ.rollup(rows);
- page.innerHTML=`<div class="home terminal"><header><div><div class="big">${icon(m)} <em>HZ.${i}</em> · ${m.symbol} / SOL</div>
- <p>${addr(m.mint)}　${ext(poolUrl(m),'pool details')} · ${link('training','compare markets')}</p>
- <p class="d">${num(wallets.length)} observed wallets · ${wallets.filter(w=>w.buys>1).length} repeat buyers · ${num(buys)} SOL bought · ${num(sells)} SOL sold</p></div>
- <div class="price"><span>24h volume</span><b>$${compact(m.volume)}</b><span>1h change</span><b>${num(m.change)}%</b></div></header>
- ${charts(m)}</div><h2>Wallet activity · latest pool sample</h2>
- ${table(['wallet','first seen UTC','last seen UTC','buys','sells','explore'],wallets.map(w=>[addr(w.wallet),time(w.first),time(w.last),w.buys,w.sells,link('web/'+w.wallet,'connections')]))}${banner()}`;
- mount(m)
+ const m=focused(),rows=all(),points=series(rows);
+ page.innerHTML=`<div class="arch"><div class="big">${icon()} <em>HZ.${i}</em> · HostZero / ${channels[i]}</div>
+ <p>${descriptions[i]} Each point covers five seconds. ${link('docs/agents','measurement rules')}</p>
+ <div class="hz-split"><div><div class="graph"><canvas id="trace" aria-label="HostZero activity"></canvas></div>
+ <p>Latest ${' · ' + (points.length?value(i,points.at(-1).values[i]):'TBA')} · ${link('trades','inspect swaps')}</p></div>
+ <div id="list">${table(['interval UTC',channels[i]],points.slice().reverse().map(p=>[time(p.t),value(i,p.values[i])]))}</div></div>
+ <h2>HostZero wallet activity</h2>${table(['wallet','first seen UTC','last seen UTC','buys','sells','explore'],HZ.rollup(rows).wallets.map(w=>[addr(w.wallet),time(w.first),time(w.last),w.buys,w.sells,link('web/'+w.wallet,'connections')]))}${banner()}</div>`;
+ trace($('#trace'),points,i)
 }
 function web(){
- const rows=all(),list=HZ.rollup(rows).wallets.sort((a,b)=>b.markets.size-a.markets.size||b.buys+b.sells-a.buys-a.sells);
- page.innerHTML=`<div class="arch"><div class="big"><em>${num(list.length)} wallets</em> across ${state.list.length} public pools</div>
- <p>Each line connects a wallet to a market it traded. Shared markets alone do not prove a referral. ${link('archive','confirmed host paths')}</p>
- <div class="actions"><input id="lookup" type="search" aria-label="wallet search" placeholder="find a wallet"><button id="multi">multiple pools</button><button id="every">all wallets</button><span id="total"></span></div>
- <div class="hz-split"><div class="graph tall"><canvas id="web" aria-label="Wallet to pool map"></canvas></div><div id="list"></div></div>${banner()}</div>`;
+ const rows=all(),list=HZ.rollup(rows).wallets.sort((a,b)=>b.buys+b.sells-a.buys-a.sells);
+ page.innerHTML=`<div class="arch"><div class="big"><em>${rows.length?num(list.length):"TBA"} wallets</em> trading HostZero</div>
+ <p>Each line connects a wallet to the HostZero pool. Gold marks repeat buyers. ${link('archive','confirmed host paths')}</p>
+ <div class="actions"><input id="lookup" type="search" aria-label="wallet search" placeholder="find a wallet"><button id="multi">repeat buyers</button><button id="every">all wallets</button><span id="total"></span></div>
+ <div class="hz-split"><div class="graph tall"><canvas id="web" aria-label="HostZero wallet map"></canvas></div><div id="list"></div></div>${banner()}</div>`;
  const q=$('#lookup');q.value=filters.web??(HZ.mint(part)?part:'');
  let subset=[],points=[];
  const el=$('#web'),paint=canvas(el,(c,w,h)=>{
   const positions=new Map(state.list.map((m,i)=>[m.mint,[w/2,(i+1)*h/(state.list.length+1)]]));
+  if(!rows.length)text(c,'HostZero · TBA',w/2,h/2,gray,'center');
   const visible=subset.slice(0,200);
   points=visible.map((n,i)=>{
    const a=i*2.399963,r=.14+.34*Math.sqrt((i+1)/visible.length);
    const x=w*(.5+r*Math.cos(a)),y=h*(.5+r*Math.sin(a));
-   n.markets.forEach(k=>line(c,x,y,...positions.get(k),n.markets.size>1?'#aa3228':'#333'));return {n,x,y}
+   n.markets.forEach(k=>line(c,x,y,...positions.get(k),n.buys>1?'#aa3228':'#333'));return {n,x,y}
   });
-  for(const {n,x,y} of points){c.fillStyle=n.markets.size>1?'#ffce00':'#ccc';c.fillRect(x-2,y-2,4,4)}
-  state.list.forEach(m=>{const [x,y]=positions.get(m.mint);c.fillStyle='#000';c.fillRect(x-50,y-9,100,18);text(c,m.symbol,x,y,red,'center')})
+  for(const {n,x,y} of points){c.fillStyle=n.buys>1?'#ffce00':'#ccc';c.fillRect(x-2,y-2,4,4)}
+  state.list.forEach(m=>{const [x,y]=positions.get(m.mint);c.fillStyle='#000';c.fillRect(x-50,y-9,100,18);text(c,"HostZero",x,y,red,'center')})
  });
  function run(){
-  subset=list.filter(n=>(!filters.multi||n.markets.size>1)&&n.wallet.toLowerCase().includes(q.value.toLowerCase()));
+  subset=list.filter(n=>(!filters.multi||n.buys>1)&&n.wallet.toLowerCase().includes(q.value.toLowerCase()));
   $('#total').textContent=subset.length+' matches · first 200 plotted';
-  $('#list').innerHTML=table(['wallet','pools','buys','sells'],subset.map(n=>[addr(n.wallet),[...n.markets].map(k=>{let j=state.list.findIndex(m=>m.mint===k);return link('HZ.'+(j+1),state.list[j].symbol)}).join(' '),n.buys,n.sells]));paint()
+  $('#list').innerHTML=table(['wallet','last swap UTC','buys','sells'],subset.map(n=>[addr(n.wallet),time(n.last),n.buys,n.sells]));paint()
  }
  el.onclick=e=>{const n=points.find(p=>Math.hypot(p.x-e.offsetX,p.y-e.offsetY)<7);if(n){q.value=n.n.wallet;run()}};
  q.oninput=()=>{filters.web=q.value;run()};$('#multi').onclick=()=>{filters.multi=true;run()};$('#every').onclick=()=>{q.value=filters.web='';filters.multi=false;run()};run()
 }
 function training(){
- const report=state.list.map((m,i)=>{const {wallets,buys,sells}=HZ.rollup(m.rows),buyers=wallets.filter(w=>w.buys),repeat=buyers.filter(w=>w.buys>1);
- return [link('HZ.'+(i+1),icon(m)+m.symbol),num(buyers.length),repeat.length,buyers.length?num(repeat.length*100/buyers.length)+'%':'—',num(buys),num(sells),num(buys-sells)]});
+ const report=state.list.filter(m=>m.rows.length).map((m,i)=>{const {wallets,buys,sells}=HZ.rollup(m.rows),buyers=wallets.filter(w=>w.buys),repeat=buyers.filter(w=>w.buys>1);
+ return [link('HZ.2',icon(m)+'HostZero'),num(buyers.length),repeat.length,buyers.length?num(repeat.length*100/buyers.length)+'%':'—',num(buys),num(sells),num(buys-sells)]});
  page.innerHTML=`<div class="arch"><div class="big">Which buyers <em>come back?</em></div>
- <p>Compare repeat purchases in the latest swaps from each pool. The sample covers different time spans. One wallet can place multiple orders in a single transaction.</p>
+ <p>Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
  ${table(['pool','buyers','repeat','share','buy SOL','sell SOL','net SOL'],report)}
- <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table describes public activity only.</p>${link('docs/training','measurement rules')}</div>
+ <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
  <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','bought again'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${banner()}</div>`
 }
 
@@ -379,7 +346,7 @@ function launch(){
  <div class="fields"><label>pair<select name="pair"><option>SOL</option><option>USDC</option></select></label><label>first buy · SOL<input type="number" name="buy" value="0" min="0" max="100000" step="0.001"></label></div></div>
  <div class="lp"><div class="token-view"><img hidden id="image" alt="Selected artwork"><b id="ticker"></b></div>
  <div id="descr"></div><p class="d">target audience</p><b id="aud"></b><p class="d">planned pair / initial purchase</p><span id="size"></span>
- <p class="d">distribution priority</p><select name="priority"><option>shared markets</option><option>returning buyers</option><option>new buyers</option><option>accepted invitations</option></select>
+ <p class="d">distribution priority</p><select name="priority"><option>shared interests</option><option>returning buyers</option><option>new buyers</option><option>accepted invitations</option></select>
  <p class="d">contact budget · <output id="prop">80%</output></p><input type="range" min="0" max="100" value="80" name="distribution" aria-label="distribution share"><div class="allocation"><i></i></div><p class="d">red · distribution　white · operating reserve</p><p>Review the mint details and the audience before submission.</p>${actions}
  <p class="d agree">Read the ${link('terms/launch','launch terms')} and ${link('privacy/browser','storage policy')}.</p></div></form></section>
  <section class="lbox"><div class="lh2"><b>2</b><span>already have a token?</span></div><div class="way2"><p>Start with an existing Solana mint and a description of the people you want to reach.</p>
@@ -464,16 +431,16 @@ function records(){
 }
 function portrait(){
  page.innerHTML=`<div class="self"><div class="ptop"><div class="hzportrait"><img src="hostzero.png" alt="HostZero"></div><div><div class="big">HostZero · self-portrait</div><p>One zero, eight spokes. The red slash marks the starting point. Each spoke is a path to another host.</p><a href="hostzero.png" download="HostZero.png">download the logo</a></div></div>
- <section><h2>The market in plain text</h2><p>One row per pool. Each block represents the SOL volume in a five-second interval, scaled to that pool’s peak.</p><pre id="ascii"></pre><button id="txt">download ASCII</button> · ${link('web','wallet map')}</section></div>`;
+ <section><h2>HostZero in plain text</h2><p>Official HostZero swaps only. Each block represents the SOL volume in a five-second interval, scaled to that pool’s peak.</p><pre id="ascii"></pre><button id="txt">download ASCII</button> · ${link('web','wallet map')}</section></div>`;
  const lines=state.list.map(m=>{const b=HZ.candles(m.rows,5).slice(-70),max=Math.max(...b.map(x=>x.b+x.s));return m.symbol.padEnd(16)+b.map(x=>'▁▂▃▄▅▆▇█'[Math.floor((x.b+x.s)/max*7)]).join('')});
- $('#ascii').textContent=lines.join('\n');$('#txt').disabled=!all().length;
+ $('#ascii').textContent=lines.join('\n')||'TBA';$('#txt').disabled=!all().length;
  $('#txt').onclick=()=>{const a=document.createElement('a');a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(lines.join('\n'));a.download='HostZero.txt';a.click()}
 }
 function how(){
  page.innerHTML=`<div class="how"><div class="hero"><div><div class="big">What happens <em>after the airdrop?</em></div>
  <p class="lead">A token can reach thousands of addresses and stop there. HostZero follows the next move. Does the recipient buy more? Does another wallet join?</p>
  <p class="lead">Start with one wallet. Count each verified transfer, then follow the branches that keep growing.</p>
- <p>${link('web','explore public markets')} · ${link('docs','read the methodology')}</p></div>
+ <p>${link('web','explore HostZero wallets')} · ${link('docs','read the methodology')}</p></div>
  <div class="hzportrait"><img src="hostzero.png" alt="HostZero"></div></div>
  ${steps.map(([title,body,k,t,fields],i)=>`<section><div><h2><u>${i+1}</u><span>${title}</span></h2><p>${body}</p>${link(k,t)}</div><div class="hp"><p class="d">record / ${String(i+1).padStart(2,'0')}</p>${table([],fields.map(x=>x.split('|')))}</div></section>`).join('')}</div>`
 }
@@ -497,6 +464,6 @@ if(HZ.mint(cfg.mint)){
 }
 if(/^[A-Za-z0-9_]{1,15}$/.test(cfg.x))$('#social').innerHTML=ext('https://x.com/'+cfg.x,'X');
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});
-render();pull();setInterval(pull,17000);document.addEventListener('visibilitychange',pull);
+render();if(cfg.api||HZ.mint(cfg.mint)){pull();setInterval(pull,17000);document.addEventListener('visibilitychange',pull)}
 })();
 
