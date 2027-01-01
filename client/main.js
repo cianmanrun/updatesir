@@ -139,7 +139,7 @@ export async function prepare(kind,data,status){
  const wallet=address();validSession(wallet)
  const user=new PublicKey(wallet)
  const tx=new Transaction()
- let kp,proof={kind,mint:data.mint,campaign:data.campaign}
+ let kp,recheck,proof={kind,mint:data.mint,campaign:data.campaign}
  ensure(await conn.getGenesisHash()==='5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d','Unexpected Solana network.')
  if(kind==='launch'){
   const balance=await conn.getBalance(user)
@@ -165,18 +165,33 @@ export async function prepare(kind,data,status){
   proof.parent=data.parent;tx.add(message('join:'+data.campaign+':'+data.parent))
  }else if(kind==='delivery'){
   ensure(wallet===data.root,'Connect the campaign root to deliver tokens.')
-  const statusUrl=cfg.endpoint+'/rest/v1/hz_receipts?campaign=eq.'+data.campaign+'&or=(and(kind.eq.join,signer.eq.'+data.recipient+'),and(kind.eq.delivery,recipient.eq.'+data.recipient+'))&select=kind,signer,recipient,mint'
-  const result=await fetch(statusUrl,{headers,cache:'no-store',signal:AbortSignal.timeout(10000)})
-  ensure(result.ok,'Cannot verify the selected recipient.')
-  const records=await result.json()
-  ensure(records.length===1&&records[0].kind==='join'&&records[0].signer===data.recipient&&records[0].mint===data.mint,'This recipient must be enrolled and not previously paid.')
+  const targets=data.recipients||[data.recipient]
+  ensure(targets.length>=1&&targets.length<=4&&new Set(targets).size===targets.length,'Invalid recipient list.')
+  const checkQueue=async()=>Promise.all(targets.map(async w=>{
+   ensure(new PublicKey(w).toBase58()===w&&w!==wallet,'Invalid recipient.')
+   const statusUrl=cfg.endpoint+'/rest/v1/hz_receipts?campaign=eq.'+data.campaign+'&or=(and(kind.eq.join,signer.eq.'+w+'),and(kind.eq.delivery,recipient.eq.'+w+'))&select=kind,signer,recipient,mint'
+   const result=await fetch(statusUrl,{headers,cache:'no-store',signal:AbortSignal.timeout(10000)})
+   ensure(result.ok,'Cannot verify the selected recipient.')
+   const records=await result.json()
+   ensure(records.length===1&&records[0].kind==='join'&&records[0].signer===w&&records[0].mint===data.mint,'Recipient must be enrolled and not previously paid. Refresh the queue.')
+  }))
+  await checkQueue()
+  recheck=checkQueue
   const {program,decimals}=await api({action:'mint',mint:data.mint})
-  const recipient=new PublicKey(data.recipient),mint=new PublicKey(data.mint),token=new PublicKey(program)
-  const source=ata(mint,user,false,token),dest=ata(mint,recipient,false,token)
-  const amount=atomic(data.amount,decimals)
-  ensure(amount>0n,'Enter a positive amount.')
-  proof.recipient=data.recipient
-  tx.add(message('delivery:'+data.campaign+':'+data.recipient),createATA(user,dest,recipient,mint,token),transfer(source,mint,dest,user,amount,decimals,[],token))
+  const mint=new PublicKey(data.mint),token=new PublicKey(program)
+  const source=ata(mint,user,false,token),amount=atomic(data.amount,decimals)
+  ensure(amount>0n&&amount*BigInt(targets.length)<=18446744073709551615n,'Check delivery amount.')
+  if(targets.length>1){
+   proof.recipients=targets
+   tx.add(message('batch:'+data.campaign+':'+await digest(targets)))
+  }else{
+   proof.recipient=targets[0]
+   tx.add(message('delivery:'+data.campaign+':'+targets[0]))
+  }
+  for(const w of targets){
+   const recipient=new PublicKey(w),dest=ata(mint,recipient,false,token)
+   tx.add(createATA(user,dest,recipient,mint,token),transfer(source,mint,dest,user,amount,decimals,[],token))
+  }
  }else throw Error('Unknown operation.')
  status('Checking network costs and simulating this transaction…')
  const {blockhash,lastValidBlockHeight}=await conn.getLatestBlockhash()
@@ -187,6 +202,11 @@ export async function prepare(kind,data,status){
  ensure(fee.value!=null,'Blockhash expired. Review again.')
  const debit=sim.accounts?.[0]?Math.max(0,bal-sim.accounts[0].lamports):null
  return {wallet,proof,fee:fee.value,debit,async send(){
+  if(recheck)await recheck()
+  if(data.official){
+   const res=await fetch(cfg.endpoint+'/rest/v1/hostzero_public_v1?channel=eq.official&select=mint',{headers,cache:'no-store',signal:AbortSignal.timeout(8000)})
+   ensure(res.ok&&(await res.json())[0]?.mint===data.mint,'Official mint changed or could not be verified. Refresh the campaign.')
+  }
   validSession(wallet)
   ensure(await conn.getBlockHeight()<lastValidBlockHeight-6,'Quote expired. Close and review again.')
   const [result]=await current.features['solana:signAndSendTransaction'].signAndSendTransaction({account,chain:'solana:mainnet',transaction:bytes,options:{preflightCommitment:'confirmed',skipPreflight:false}})

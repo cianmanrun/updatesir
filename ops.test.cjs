@@ -32,7 +32,7 @@ async function transport(url,options={}){
  if(data?.method==='getSignaturesForAddress')return http({result:[{slot:5,signature:sig(5)}]})
  if(url.includes('hz_throttle'))return http(true);
  if(url.includes('hz_receipts')){
-  if(data){store.push(data);return http([data])}
+  if(data){const rows=[data].flat();store.push(...rows);return http(rows)}
   const q=new URL(url).searchParams;
   return http(store.filter(x=>[...q].every(([k,v])=>k==='limit'||x[k]===v.slice(3))))
  }
@@ -99,3 +99,42 @@ test('worker checks a verified purchase and a consumed ticket cannot run twice',
  assert.ok(task.scanned_at)
  assert.notEqual((await call(req)).status,200)
 })
+
+test('external mint discovery reads the signed Pump user and rejects substituted proofs',async()=>{
+ const creation=new Function('require','Deno','fetch',js+';return creation')(require,{env,serve(){}},transport)
+ const {PublicKey}=require('@solana/web3.js')
+ const i=await PUMP_SDK.createV2Instruction({name:'External',symbol:'EX',mint:new PublicKey(mint),user:new PublicKey(root),creator:new PublicKey(wallet),mayhemMode:false,uri:'https://example.invalid/'})
+ const ix={programId:i.programId.toBase58(),accounts:i.keys.map(k=>k.pubkey.toBase58()),data:bs58.encode(i.data)}
+ receipt(9,wallet,[ix])
+ assert.equal(creation(tx,mint,sig(9)),undefined)
+ tx.transaction.message.accountKeys.push({pubkey:root,signer:true})
+ const verified=creation(tx,mint,sig(9))
+ assert.equal(verified.signer,root);assert.equal(verified.metadata.creator,wallet)
+ assert.equal(verified.metadata.symbol,'EX')
+ assert.equal(creation(tx,wallet,sig(9)),undefined)
+ assert.equal(creation(tx,mint,sig(10)),undefined)
+ tx.meta.err='failed';assert.equal(creation(tx,mint,sig(9)),undefined)
+ assert.equal((await call({action:'activate',ticket:'invalid'})).status,403)
+})
+test('batch verifies all four opt-ins and destinations and accounts for the fee once',async()=>{
+ const recipients=Array.from({length:4},()=>Keypair.generate().publicKey.toBase58())
+ const campaign=sig(1)
+ const ix=recipients.map((w,i)=>({programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',parsed:{type:'transferChecked',info:{mint,authority:root,destination:'dest'+i,tokenAmount:{decimals:6}}}}))
+ const postTokenBalances=recipients.map((owner,i)=>({owner,mint,accountIndex:i+1,uiTokenAmount:{amount:'999'}}))
+ const proof={...receipt(15,root,[memo('batch:'+campaign+':'+hash(recipients)),...ix],{fee:5001,postTokenBalances}),kind:'delivery',recipients,campaign}
+ recipients.forEach((w,i)=>tx.transaction.message.accountKeys.push({pubkey:'dest'+i}))
+ assert.equal((await call(proof)).status,400)
+ recipients.forEach((signer,i)=>store.push({campaign,signature:sig(i+10),kind:'join',slot:10+i,signer,parent:root,generation:1}))
+ assert.equal((await call({...proof,recipients:recipients.slice().reverse()})).status,400)
+ postTokenBalances[2].uiTokenAmount.amount='0'
+ assert.equal((await call(proof)).status,400)
+ postTokenBalances[2].uiTokenAmount.amount='999'
+ assert.equal((await call(proof)).status,200)
+ const rows=store.filter(r=>r.metadata?.transaction===proof.signature)
+ assert.deepEqual(rows.map(r=>r.recipient),recipients)
+ assert.equal(rows.reduce((a,r)=>a+r.metadata.fee,0),5001)
+ assert.equal(new Set(rows.map(r=>r.signature)).size,4)
+ const size=store.length
+ assert.equal((await call(proof)).status,200);assert.equal(store.length,size)
+})
+

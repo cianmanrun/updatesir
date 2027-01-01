@@ -102,7 +102,7 @@ async function holders(wallet?:string){
  return {mint,history:[snapshot,...cached].slice(0,72)}
 }
 async function follow({delivery,purchase}:any){
- check(valid(delivery,64)&&(!purchase||valid(purchase,64)))
+ check(typeof delivery==='string'&&valid(delivery.split(':')[0],64)&&/^[1-9A-HJ-NP-Za-km-z]+(:[0-3])?$/.test(delivery)&&(!purchase||valid(purchase,64)))
  const prev=(await internal('/rest/v1/hz_followup?delivery=eq.'+delivery))[0]
  if(prev&&(!purchase||prev.purchase)&&Date.now()-Date.parse(prev.observed_at)<60000)return prev
  const first=await find('signature=eq.'+delivery+'&kind=eq.delivery')
@@ -129,10 +129,15 @@ async function follow({delivery,purchase}:any){
  await internal('/rest/v1/rpc/hz_follow_write','POST',{delivery_id:delivery,observed_slot:bal.context.slot,observed_balance:sum.toString(),purchase_id:verified,tx_time:when})
  return (await internal('/rest/v1/hz_followup?delivery=eq.'+delivery))[0]
 }
-async function record({signature,kind,mint,campaign,parent,recipient,plan}:any){
+async function record({signature,kind,mint,campaign,parent,recipient,recipients,plan}:any){
  check(valid(signature,64)&&valid(mint)&&['launch','campaign','join','delivery'].includes(kind))
- const prior=await find('signature=eq.'+signature)
- if(prior)return prior
+ const batch=recipients!==undefined
+ if(batch)check(kind==='delivery'&&Array.isArray(recipients)&&recipients.length>=2&&recipients.length<=4&&new Set(recipients).size===recipients.length&&recipients.every((w:any)=>valid(w)),'Invalid recipients')
+ const prior=await find('signature=eq.'+signature+(batch?':0':''))
+ if(prior){
+  check(prior.mint===mint&&prior.kind===kind&&(!campaign||campaign===prior.campaign)&&(!batch||prior.metadata.batch===await hash(JSON.stringify(recipients))),'Receipt mismatch')
+  return prior
+ }
  const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'finalized'}])
  check(tx?.meta&&tx.blockTime,'Waiting for mainnet finality',202)
  check(tx.meta.err===null&&tx.transaction.signatures[0]===signature,'Transaction was unsuccessful.')
@@ -174,20 +179,25 @@ async function record({signature,kind,mint,campaign,parent,recipient,plan}:any){
    check(accepted&&accepted.slot<=tx.slot,'Inviter not registered')
    row.parent=parent;row.generation=accepted.generation+1
   }else{
-   check(valid(recipient)&&recipient!==signer&&signer===root.signer,'Only the root can distribute.')
-   memo('delivery:'+campaign+':'+recipient)
-   const opt=await find('campaign=eq.'+campaign+'&kind=eq.join&signer=eq.'+recipient)
-   check(opt&&opt.slot<=tx.slot,'Recipient has not joined this campaign.')
-   const transfer=ix.find((i:any)=>programs.includes(i.programId)&&i.parsed?.type==='transferChecked'&&i.parsed.info.authority===signer&&i.parsed.info.mint===mint)
-   check(transfer,'Missing checked token transfer.')
-   const amount=(kind:string)=>{
-    const bal=tx.meta[kind+'TokenBalances']||[]
-    return bal.filter((t:any)=>t.mint===mint&&t.owner===recipient).reduce((s:bigint,t:any)=>s+BigInt(t.uiTokenAmount.amount),0n)
-   }
-   const change=amount('post')-amount('pre')
-   check(change>0n&&tx.meta.postTokenBalances.some((b:any)=>b.mint===mint&&b.owner===recipient&&keys[b.accountIndex].pubkey===transfer.parsed.info.destination),'No verified increase.')
-   row.recipient=recipient;row.generation=opt.generation;row.parent=opt.parent
-   row.metadata={destination:transfer.parsed.info.destination,raw:change.toString(),decimals:transfer.parsed.info.tokenAmount.decimals,acceptance:opt.signature,fee:tx.meta.fee}
+   const targets:string[]=batch?recipients:[recipient]
+   check(signer===root.signer&&targets.every(w=>valid(w)&&w!==signer),'Invalid root or recipient')
+   const digest=batch?await hash(JSON.stringify(targets)):null
+   memo(batch?'batch:'+campaign+':'+digest:'delivery:'+campaign+':'+recipient)
+   const rows=await Promise.all(targets.map(async(w,index)=>{
+    const opt=await find('campaign=eq.'+campaign+'&kind=eq.join&signer=eq.'+w)
+    check(opt&&opt.slot<=tx.slot,'Recipient has not joined this campaign.')
+    const balances=(kind:string)=>(tx.meta[kind+'TokenBalances']||[]).filter((t:any)=>t.mint===mint&&t.owner===w)
+    const post=balances('post')
+    const transfer=ix.find((i:any)=>programs.includes(i.programId)&&i.parsed?.type==='transferChecked'&&i.parsed.info.authority===signer&&i.parsed.info.mint===mint&&post.some((t:any)=>keys[t.accountIndex]?.pubkey===i.parsed.info.destination))
+    check(transfer,'Missing checked token transfer.')
+    const sum=(b:any[])=>b.reduce((s:bigint,t:any)=>s+BigInt(t.uiTokenAmount.amount),0n)
+    const change=sum(post)-sum(balances('pre'))
+    check(change>0n,'No verified increase.')
+    const fee=Math.floor(tx.meta.fee/targets.length)+(index<tx.meta.fee%targets.length?1:0)
+    return {...row,signature:batch?signature+':'+index:signature,recipient:w,generation:opt.generation,parent:opt.parent,
+     metadata:{destination:transfer.parsed.info.destination,raw:change.toString(),decimals:transfer.parsed.info.tokenAmount.decimals,acceptance:opt.signature,fee,...(batch?{batch:digest,transaction:signature}:{})}}
+   }))
+   return (await internal(db,'POST',batch?rows:rows[0]))[0]
   }
  }
  return (await internal(db,'POST',row))[0]
@@ -203,7 +213,7 @@ async function reconcile(delivery:string){
  const cursor:any={}
  if(!obs.purchase&&valid(target)){
   const page=await rpc('getSignaturesForAddress',[target,{
-   commitment:'finalized',limit:4,until:task.checkpoint||delivery,...(task.page_before?{before:task.page_before}:{})
+   commitment:'finalized',limit:4,until:task.checkpoint||delivery.split(':')[0],...(task.page_before?{before:task.page_before}:{})
   }])
   for(const entry of page){
    if(entry.err||entry.slot<=receipt.slot)continue
@@ -235,6 +245,56 @@ async function worker(ticket:string){
  }))
  return {checked:results.length,failed:results.filter(r=>r.status==='rejected').length}
 }
+// Verify Pump's creating user, independently of fee payer and reward recipient.
+function creation(tx:any,mint:string,signature:string){
+ if(tx?.meta?.err!==null||!tx.blockTime||tx.transaction.signatures[0]!==signature)return
+ const msg=tx.transaction.message
+ for(const i of [...msg.instructions,...(tx.meta.innerInstructions||[]).flatMap((g:any)=>g.instructions)]){
+  if(i.programId!==pump||i.accounts?.[0]!==mint||!i.data)continue
+  const bytes=bs58.decode(i.data),op=Array.from(bytes.slice(0,8)).join(',')
+  const n=op==='214,144,76,236,95,139,49,180'?5:op==='24,30,200,40,5,28,7,119'?7:0
+  if(!n)continue
+  const signer=i.accounts[n],curve=i.accounts[2]
+  if(!valid(signer)||!valid(curve)||!msg.accountKeys.some((a:any)=>a.pubkey===signer&&a.signer))continue
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
+  let pos=8
+  function read(){
+   const length=view.getUint32(pos,true);pos+=4
+   check(length<=512&&pos+length<=bytes.length)
+   pos+=length;return new TextDecoder().decode(bytes.slice(pos-length,pos)).replace(/\0/g,'')
+  }
+  const name=read(),symbol=read();read() // never fetch external metadata
+  const creator=pos+32<=bytes.length?bs58.encode(bytes.slice(pos,pos+32)):null
+  return {signature,signer,slot:tx.slot,block_time:new Date(tx.blockTime*1000).toISOString(),
+   metadata:{name,symbol,curve,creator,version:n===5?'create_v2':'create',attribution:'accepted invitations'}}
+ }
+}
+async function discover(task:any){
+ const {mint,cursor_sig}=task
+ await account(mint)
+ const list=await rpc('getSignaturesForAddress',[mint,{limit:1000,commitment:'finalized',...(cursor_sig?{before:cursor_sig}:{})}])
+ if(list.length===1000)return {cursor:list[990].signature,detail:'Reading earlier finalized transactions.'}
+ const candidates=list.reverse().filter((x:any)=>!x.err&&valid(x.signature,64)).slice(0,6)
+ for(const {signature} of candidates){
+  const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',commitment:'finalized',maxSupportedTransactionVersion:0}])
+  const row=creation(tx,mint,signature)
+  if(row)return row
+ }
+ return {detail:'Waiting for a verified Pump creation. Check the mint if this persists.'}
+}
+async function activate(ticket:string){
+ check(typeof ticket==='string'&&/^[a-f0-9-]{36}$/.test(ticket),'Invalid ticket',403)
+ const task=await internal('/rest/v1/rpc/hz_activation_take','POST',{ticket})
+ check(task&&valid(task.mint),'Expired activation ticket',403)
+ let result:any
+ try{result=await discover(task)}catch(e){
+  result={detail:e instanceof Rejected&&e.status===400?'Waiting for an initialized token on Solana.':'Mainnet read delayed. Retrying automatically.'}
+ }
+ const saved=await internal('/rest/v1/rpc/hz_activation_complete','POST',{task,result})
+ return {saved,verified:!!result.signature}
+}
+
+
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')||''
  const headers={'Access-Control-Allow-Origin':origins.includes(origin)?origin:origins[0],'Access-Control-Allow-Headers':'apikey, authorization, content-type, solana-client','Access-Control-Allow-Methods':'POST, OPTIONS','Content-Type':'application/json','Cache-Control':'no-store','Vary':'Origin'}
@@ -248,6 +308,7 @@ Deno.serve(async req=>{
   const input=JSON.parse(body)
   const ip=(req.headers.get('x-forwarded-for')||'').split(',')[0].trim()
   check(await internal('/rest/v1/rpc/hz_throttle','POST',{bucket:'api:'+await hash(ip+new Date().toISOString().slice(0,10)),seconds:60,ceiling:140}),'Too many requests. Retry in one minute.',429)
+  if(input.action==='activate')return respond(await activate(input.ticket))
   if(input.action==='worker')return respond(await worker(input.ticket))
   if(input.jsonrpc==='2.0')return respond(await gateway(input))
   if(input.action==='follow')return respond(await follow(input))
