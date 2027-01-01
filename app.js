@@ -61,7 +61,7 @@ function metrics(rows){
  return [wallets.length,buys-sells,wallets.filter(w=>w.buys>1).length,wallets.length,rows.length,rows[0]?.price,buys,sells];
 }
 function value(i,n){return n==null?'—':i===5?usd(n):[1,6,7].includes(i)?sol(n)+' SOL':num(n)}
-let cycle=0,feedMode='infections',primary='price';
+let cycle=0,feedMode='trades',primary='price';
 function applyConfig(row){
  const test=!row.mint&&HZ.mint(row.preview_mint)?row.preview_mint:'';
  const next=row.mint||test,changed=(cfg.market||'')!==next||(cfg.preview||'')!==test;
@@ -327,7 +327,7 @@ function charts(m){
  <span class="tf"><button data-chart="price" class="${primary==='price'?'on':''}">price</button><button data-chart="map" class="${primary==='map'?'on':''}">paths</button></span>
  <span class="tf periods">${periodButtons()}</span><span class="e hide">${m?.price?usd(m.rows[0]?.price||m.price) :'— USD'}</span></div>
  <div class="cv"><canvas id="market" aria-label="HostZero price and infection markers"></canvas><canvas id="spread" aria-label="HostZero transmission paths"></canvas></div></div>
- <div class="feed"><div class="cap"><span class="tf"><button data-log="infections" class="${feedMode==='infections'?'on':''}">infections</button><button data-log="trades" class="${feedMode==='trades'?'on':''}">trades</button></span><span class="e">${link(feedMode,'view all')}</span></div>
+ <div class="feed"><div class="cap"><span class="tf"><button data-log="trades" class="${feedMode==='trades'?'on':''}">trades</button><button data-log="infections" class="${feedMode==='infections'?'on':''}">infections</button></span><span class="e">${link(feedMode,'view all')}</span></div>
  <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills)}${(feedMode==='infections'?!hits.length:!fills.length)?`<div class="book-empty"><span>${feedMode==='infections'?'No confirmed deliveries':'No indexed trades'}</span></div>`:''}</div></div>`
 }
 function mount(m){
