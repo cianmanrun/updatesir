@@ -1,5 +1,5 @@
 'use strict';
-// External markets never share a row store, subscription or transaction path with HostZero.
+// External markets never share a row store, subscription or transaction path with GUEST.
 function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,events}) {
  const ids=Array.from({length:12},(_,i)=>i+1);
  const id=n=>'OBS.'+String(n).padStart(2,'0');
@@ -118,14 +118,14 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   ${table(['observer','sample','split UTC','matched','other wallets'],ids.map(n=>{
    const m=get(n),t=m?.test;
    return [link('watch/'+n,id(n)+' '+esc(title(n))),m?asset(m):'—',t?time(t.at):'short sample',score(t?.matched),score(t?.other)]
-  }))}<p>These measurements are separate from the official seven-day results. ${link('docs/screening','HostZero delivery selection')}</p></div>`
+  }))}<p>These measurements are separate from the official seven-day results. ${link('docs/screening','GUEST delivery selection')}</p></div>`
  }
  function route(target,n){
   const one=ids.includes(n);pageId=one?n:0;
   localFilter='all';currentPage=0;query='';paused=false;
-  const nav=`<p>${link('','terminal')} · ${link('HZ.0','coordinator')} · ${link('watch','observers')} · ${link('decisions','selection log')} · ${link('training','results')} · ${link('docs/agents','method')}</p>`;
+  const nav=`<p>${link('','terminal')} · ${link('G.0','coordinator')} · ${link('watch','observers')} · ${link('decisions','selection log')} · ${link('training','results')} · ${link('docs/agents','method')}</p>`;
   if(!one){
-   target.innerHTML=`<div class="arch observatory">${nav}<div class="big">Market <em>observers</em></div><p>Twelve fixed rules inspect public swaps. A wallet can meet a rule without joining a campaign. These third-party pools are independent of the HostZero launchpad.</p>${overview()}${diagnostics()}</div>`;
+   target.innerHTML=`<div class="arch observatory">${nav}<div class="big">Market <em>observers</em></div><p>Twelve fixed rules inspect public swaps. A wallet can meet a rule without joining a campaign. These third-party pools are independent of the GUEST launchpad.</p>${overview()}${diagnostics()}</div>`;
   }else{
    target.innerHTML=`<div class="arch observatory">${nav}<div class="big">${id(n)} / <em>${esc(title(n))}</em></div>
     <p>${esc(rule(n))} Only swaps in the current sample count. ${link('decisions/'+n,'signed joins for this rule')}</p>
@@ -167,7 +167,7 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   box.innerHTML=`<div id="obs-pulse" data-pulse="${pageId}"></div><div class="obs-focus"><div><h2>${picture(m)} ${market(m)} · ${token(m)}</h2><div class="obs-plot"><div>${prices(m)}</div>${dots(m)}</div>
     <p>${m.source==='chain'?'Solana · short sample · estimated USD ':'GeckoTerminal · '}${amount(m.price)} · ${m.count} matches / ${m.n} wallets · ${late(m)||fault?'<em>delayed</em> ':''}scan ${stamp(m.at)} UTC</p></div>
     <div><h2>How to read this scan</h2><p>Each mark represents one address, newest first, up to 96. <i>◆</i> meets this rule. ○ falls outside it. Price follows the sampled swaps from left to right.</p>
-    <p>${m.n?time(m.from)+' – '+time(m.to)+' UTC · '+(overlap??'—')+' also in the confirmed HostZero ledger.':'No eligible swaps within the last hour.'} ${link('infections','check deliveries')}</p></div></div>`;
+    <p>${m.n?time(m.from)+' – '+time(m.to)+' UTC · '+(overlap??'—')+' also in the confirmed GUEST ledger.':'No eligible swaps within the last hour.'} ${link('infections','check deliveries')}</p></div></div>`;
   ledger();
   document.querySelector('#obs-history').innerHTML=table(['scan UTC','source','external token','mint','wallets','matched','last USD'],(rec.journal||[]).filter(j=>HZ.mint(j.mint)).map(j=>[stamp(j.at),j.source==='chain'?'Solana':'index',asset(j),token(j),j.n,j.count,(j.source==='chain'?'≈ ':'')+amount(j.price)]))
  }

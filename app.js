@@ -48,7 +48,7 @@ const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
 const ext=(url,t)=>'<a target="_blank" rel="noopener noreferrer" href="'+url+'">'+t+'</a>';
 const tx=r=>ext('https://solscan.io/tx/'+r.signature,time(r.time));
 const addr=a=>ext('https://solscan.io/account/'+a,short(a));
-const icon=()=>'<span class="badge"><img src="hostzero.png" alt=""></span>';
+const icon=()=>'<span class="badge"><img src="guest.png" alt=""></span>';
 const all=()=>state.list.flatMap(m=>m.rows||[]).sort((a,b)=>b.time-a.time);
 const focused=()=>state.list[state.index];
 const watch=makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,events:infectionRows});
@@ -57,7 +57,7 @@ const periodButtons=()=>[1,5,15,60].map(n=>`<button data-tf="${n}" class="${stat
 let update=()=>{};
 const channels=['overview','net flow','repeat buyers','active wallets','swaps','USD price','buy volume','sell volume'];
 const units=['','SOL','wallets','wallets','fills','USD','SOL','SOL'];
-const descriptions=['Wallet connections to the official HostZero pool.','Buy volume minus sell volume, measured in SOL.','Distinct wallets with at least two buy fills in the window.','Distinct addresses observed on either side of a swap.','Number of individual swap fills in the window.','Last observed execution price in USD.','SOL spent acquiring HostZero.','SOL received selling HostZero.'];
+const descriptions=['Wallet connections to the official GUEST pool.','Buy volume minus sell volume, measured in SOL.','Distinct wallets with at least two buy fills in the window.','Distinct addresses observed on either side of a swap.','Number of individual swap fills in the window.','Last observed execution price in USD.','SOL spent acquiring GUEST.','SOL received selling GUEST.'];
 function metrics(rows){
  const {wallets,buys,sells}=HZ.rollup(rows);
  return [wallets.length,buys-sells,wallets.filter(w=>w.buys>1).length,wallets.length,rows.length,rows[0]?.price,buys,sells];
@@ -73,7 +73,7 @@ function applyConfig(row){
  el.innerHTML=next?`<span>${test?'TEST ':''}CA: </span><button id="copyMint" title="${next}" aria-label="Copy full contract address">${short(next)} copy</button>`:'CA: <b>TBA</b>';
  if(next){
   const btn=$('#copyMint');
-  btn.onclick=async()=>{try{await navigator.clipboard.writeText(next);btn.textContent='copied';setTimeout(()=>btn.textContent=short(next)+' copy',1400)}catch{window.prompt('HostZero mint',next)}}
+  btn.onclick=async()=>{try{await navigator.clipboard.writeText(next);btn.textContent='copied';setTimeout(()=>btn.textContent=short(next)+' copy',1400)}catch{window.prompt('GUEST mint',next)}}
  }
  $('#social').innerHTML=/^[A-Za-z0-9_]{1,15}$/.test(cfg.x)?ext('https://x.com/'+cfg.x,'X'):'X: <b>TBA</b>';
  if(!changed)return;
@@ -107,7 +107,7 @@ const receipt=r=>ext('https://solscan.io/tx/'+r.signature,'verify');
 const walletLink=a=>link('w/'+a,short(a));
 function infections(){
  page.innerHTML=`<div class="arch infection-page"><div class="big" id="infection-title"></div>
- <p>One wallet counts once, at its first confirmed HostZero delivery. Look up an address to see why it was selected and what happened next. ${link('docs/infections','counting rules')}</p>
+ <p>One wallet counts once, at its first confirmed GUEST delivery. Look up an address to see why it was selected and what happened next. ${link('docs/infections','counting rules')}</p>
  <div class="archive-tools"><input id="ins-q" type="search" placeholder="Search wallet, signature, agent or reason" aria-label="Search infection records"><select id="ins-sort" aria-label="Order by"><option value="latest">newest first</option><option value="old">oldest first</option><option value="generation">generation</option></select>
  <button id="ins-dl">export JSON</button></div>
  <div class="filterline" id="outcomes"></div>
@@ -128,10 +128,10 @@ function infections(){
   if(logState.sort==='generation')match.sort((a,b)=>(a.generation??Infinity)-(b.generation??Infinity));
   const pages=Math.ceil(match.length/25);
   logState.page=Math.max(0,Math.min(logState.page,pages-1));
-  $('#inbox').innerHTML=table(['first delivery · UTC','wallet','generation','agent','outcome','selection reason','transaction'],match.slice(logState.page*25,logState.page*25+25).map(r=>[eventTime(r),walletLink(r.wallet),esc(r.generation??'—'),esc(r.agent||'—'),'<em>'+outcomeLabel(r)+'</em>',esc(r.reason||'—'),receipt(r)]))+(match.length?'':`<p class="quiet">${rows.length?'No matches. Try another address or filter.':'No confirmed HostZero deliveries recorded.'}</p>`);
+  $('#inbox').innerHTML=table(['first delivery · UTC','wallet','generation','agent','outcome','selection reason','transaction'],match.slice(logState.page*25,logState.page*25+25).map(r=>[eventTime(r),walletLink(r.wallet),esc(r.generation??'—'),esc(r.agent||'—'),'<em>'+outcomeLabel(r)+'</em>',esc(r.reason||'—'),receipt(r)]))+(match.length?'':`<p class="quiet">${rows.length?'No matches. Try another address or filter.':'No confirmed GUEST deliveries recorded.'}</p>`);
   $('#pages').innerHTML=pages>1?`<button id="prev" ${logState.page?'':'disabled'}>previous</button> ${logState.page+1} / ${pages} <button id="next" ${logState.page+1<pages?'':'disabled'}>next</button>`:'';
   if(pages>1){$('#prev').onclick=()=>{logState.page--;draw()};$('#next').onclick=()=>{logState.page++;draw()}}
-  $('#ins-dl').disabled=!match.length;$('#ins-dl').onclick=()=>download('HostZero-infections',match)
+  $('#ins-dl').disabled=!match.length;$('#ins-dl').onclick=()=>download('GUEST-infections',match)
  }
  q.oninput=()=>{logState.q=q.value;logState.page=0;draw()};sort.onchange=()=>{logState.sort=sort.value;logState.page=0;draw()};
  refreshLedger=draw;stop.push(()=>{refreshLedger=null});draw()
@@ -140,7 +140,7 @@ function wallet(){
  const rows=infectionRows(),events=(state.record?.events||[]).filter(x=>x.finalized===true&&x.wallet===part&&HZ.sig(x.signature));
  const hit=rows.find(x=>x.wallet===part),children=rows.filter(x=>x.parent===part&&x.accepted===true);
  const swaps=all().filter(x=>x.wallet===part);
- if(!HZ.mint(part)||(!events.length&&!swaps.length&&!children.length)){page.innerHTML=`<p>No verified HostZero history for this address. ${link('infections','all infections')}</p>`;return}
+ if(!HZ.mint(part)||(!events.length&&!swaps.length&&!children.length)){page.innerHTML=`<p>No verified GUEST history for this address. ${link('infections','all infections')}</p>`;return}
  page.innerHTML=`<div class="arch"><div class="big">Wallet / ${addr(part)}</div><p>${esc(part)}</p>
  <div class="research"><section><h2>First delivery</h2>${hit?eventTime(hit)+' · '+receipt(hit):'No delivery recorded.'}</section>
  <section><h2>Selected by</h2>${esc(hit?.agent||'—')} · ${esc(hit?.reason||'No selection note.')}</section>
@@ -202,7 +202,7 @@ function annotations(c,bins,x,top,bottom){
 }
 function header(){
  const rows=all(),stats=rows.length?metrics(rows):[];
- const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
+ const tabs=[['','GUEST'],...channels.map((_,i)=>['G.'+i,'G.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
  const right=[['watch','observers'],['trades','trades'],['web','web'],['archive','archive'],['training','training']];
  const nav=[['','terminal'],['infections','infections'],['holders','holders'],['rewards','rewards'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
  const sec=({official:'ads',c:'ads',w:'infections',pad:'launch',terms:'docs',privacy:'docs'})[view];
@@ -218,7 +218,7 @@ function header(){
  const active=$('#tabs .on');
  if(active&&(active.getBoundingClientRect().right>innerWidth||active.getBoundingClientRect().left<0))tb.firstChild.scrollLeft=active.offsetLeft-40;
  $$('#tabs .on,#secs .on').forEach(a=>a.setAttribute('aria-current','page'));
- document.title='HostZero'+(view?' · '+(group?.find(x=>x[0]===key)?.[1]||view.slice(0,20)):'');
+ document.title='GUEST'+(view?' · '+(group?.find(x=>x[0]===key)?.[1]||view.slice(0,20)):'');
 }
 function poolUrl(m){return 'https://www.geckoterminal.com/solana/pools/'+m.pool}
 let socketEnd,streaming=false,paintTimer;
@@ -278,7 +278,7 @@ async function pull(){
   const response=await HZ.pub('pools/'+m.pool+'/trades');
   if(token!==cycle)return;
   const snapshotRows=HZ.parse(response.data,m);rememberMarket(m,snapshotRows);m.rows=HZStream.merge(snapshotRows,m.rows.filter(r=>r.stream));state.error='';state.record=merged();observe();
- }catch{if(token===cycle)state.error=streaming?'Indexed history delayed · listening for confirmed swaps.':'HostZero feed delayed. Retrying automatically.'}
+ }catch{if(token===cycle)state.error=streaming?'Indexed history delayed · listening for confirmed swaps.':'GUEST feed delayed. Retrying automatically.'}
  finally{if(token===cycle){state.busy=false;if(HZ.mint(cfg.market)){header();update()}}}
 }
 function emptyClock(paint,ms){
@@ -347,7 +347,7 @@ function ledgerRows(rows,wide=false){
  return table(wide?['time UTC','wallet','side','coin','SOL','USD price','source']:['time UTC','trade','SOL','USD price','wallet'],rows.map(r=>[tx(r),...(wide?[addr(r.wallet)]:[]),r.buy?'<b>buy</b>':'<em>sell</em>',...(wide?[icon(state.list.find(m=>m.mint===r.market))+r.symbol]:[]),sol(r.sol),usd(r.price),wide?ext('https://solscan.io/tx/'+r.signature,'Solscan'):addr(r.wallet)]))
 }
 function banner(){
- return `<p class="d note">${state.error||(!HZ.mint(cfg.market)?'HostZero / SOL · awaiting official mint':!all().length?'Waiting for HostZero swaps.':(cfg.preview?'Test':'HostZero')+' / SOL · latest swaps · UTC · '+ext(poolUrl(focused()),'GeckoTerminal'))}</p>`
+ return `<p class="d note">${state.error||(!HZ.mint(cfg.market)?'$GUEST / SOL · awaiting official mint':!all().length?'Waiting for GUEST swaps.':(cfg.preview?'Test':'$GUEST')+' / SOL · latest swaps · UTC · '+ext(poolUrl(focused()),'GeckoTerminal'))}</p>`
 }
 function live(draw){
  let unload=()=>{};
@@ -363,10 +363,10 @@ function live(draw){
 }
 function charts(m){
  const hits=infectionRows(),fills=m?.rows||[];
- return `<div class="chart"><div class="cap">${icon()}<b>${cfg.preview?'TEST / SOL':'HostZero'}</b> <span id="market-mode" class="d">${streaming?'live':'sync'}</span>
+ return `<div class="chart"><div class="cap">${icon()}<b>${cfg.preview?'TEST':'$GUEST'}<span class="pair-quote"> / SOL</span></b> <span id="market-mode" class="d">${streaming?'live':'sync'}</span>
  <span class="tf"><button data-chart="price" class="${primary==='price'?'on':''}">price</button><button data-chart="map" class="${primary==='map'?'on':''}">paths</button></span>
  <span class="tf periods">${periodButtons()}</span><span class="e hide">${m?.price?usd(m.rows[0]?.price||m.price) :'— USD'}</span></div>
- <div class="cv"><canvas id="market" aria-label="HostZero price and infection markers"></canvas><canvas id="spread" aria-label="HostZero transmission paths"></canvas></div></div>
+ <div class="cv"><canvas id="market" aria-label="GUEST price and infection markers"></canvas><canvas id="spread" aria-label="GUEST transmission paths"></canvas></div></div>
  <div class="feed"><div class="cap"><span class="tf"><button data-log="trades" class="${feedMode==='trades'?'on':''}">trades</button><button data-log="infections" class="${feedMode==='infections'?'on':''}">infections</button></span><span class="e">${link(feedMode,'view all')}</span></div>
  <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills.slice(0,40))}${(feedMode==='infections'?!hits.length:!fills.length)?`<div class="book-empty"><span>${feedMode==='infections'?'No confirmed deliveries':'No indexed trades'}</span></div>`:''}</div></div>`
 }
@@ -491,7 +491,7 @@ function officialStatus(){
 function official(){
  const r=officialRoot();
  if(r){detail(r.signature);return}
- page.innerHTML=`<div class="arch"><h1>HostZero · official campaign</h1><p role="status">${officialStatus()}</p>
+ page.innerHTML=`<div class="arch"><h1>GUEST · official campaign</h1><p role="status">${officialStatus()}</p>
  <p>${cfg.mint?addr(cfg.mint)+' · '+ext('https://pump.fun/coin/'+cfg.mint,'pump.fun'):'CA · TBA'}</p>
  <div class="research"><section><h2>01 / Join</h2>Accept an invitation with your Solana wallet. Network fees apply.</section>
  <section><h2>02 / Receive</h2>Only signed joins enter the queue. A recent signal can affect order. ${link('decisions','See how the queue works.')} Only confirmed deliveries count as infections. Joining does not guarantee a payout.</section>
@@ -501,7 +501,7 @@ function official(){
 function coordinatorStrip(hits){
  const d=operatorStatus, synced=d&&Date.now()-d.stamp<150000;
  const money=v=>Number.isSafeInteger(v)?sol(v/1e9)+' SOL':'—';
- return `<div class="ops-strip">${link('HZ.0','<b>HZ.0</b> coordinator')}<span>${!cfg.mint?'awaiting official mint':!synced?'awaiting operator update':esc(d.phase)}</span>
+ return `<div class="ops-strip">${link('G.0','<b>G.0</b> coordinator')}<span>${!cfg.mint?'awaiting official mint':!synced?'awaiting operator update':esc(d.phase)}</span>
  <span>queue <b>${synced?d.queued??'—':'—'}</b></span><span>stock <b>${synced&&d.inventory?esc(decimals(d.inventory,6)):'—'}</b></span>
  <span>spent <b>${money(d?.spent)}</b></span><span>delivered <b>${hits.length}</b></span>${link('decisions','selection log')} ${link('rewards','fee ledger')}</div>`
 }
@@ -513,19 +513,19 @@ function home(){
  <header><div><div class="big inf1"><em>One token.</em> How far can it spread?</div>
  <div class="inf2 d">${link('infections',num(hits.length)+(hits.length===1?' wallet infected':' wallets infected'),'headline')} · <b>${count('bought')}</b> bought more · ${link('rewards','creator rewards')} · net claims <b id="net-claims">${operatorStatus?sol(operatorStatus.claimed/1e9):'—'} SOL</b></div>
  <p class="d">Follow each invitation, delivery and purchase across Solana. ${link('how','how it works')}</p>
- <div class="official-link">${link('official',officialRoot()?'Join HostZero':'Official campaign')} · ${officialRoot()?ext('https://solscan.io/tx/'+officialRoot().signature,'verified Pump launch'):officialStatus()}</div></div>
+ <div class="official-link">${link('official',officialRoot()?'Join GUEST':'Official campaign')} · ${officialRoot()?ext('https://solscan.io/tx/'+officialRoot().signature,'verified Pump launch'):officialStatus()}</div></div>
  <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
  ${coordinatorStrip(hits)}
  ${board?'<div id="obs-placeholder"></div>':watch.board()}
- <details class="obs-signals" ${expanded?'open':''}><summary>HostZero signals · 7 charts · 5s windows</summary>
- <div class="key d"><b>HostZero signals</b> · 5s windows　<em>◆</em> confirmed delivery　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
- <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> coordinator <em>network</em></div>
+ <details class="obs-signals" ${expanded?'open':''}><summary>GUEST signals · 7 charts · 5s windows</summary>
+ <div class="key d"><b>GUEST signals</b> · 5s windows　<em>◆</em> confirmed delivery　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
+ <div class="wins scan"><a class="win" href="#/G.0"><div class="h"><b>G.0</b> coordinator <em>network</em></div>
  <div class="brief"><b>Follow the first wallet.</b><p>Verified deliveries　<em>${hits.length}</em><br>Still holding　${count('holding')}<br>Exited　${count('exited')}</p></div>
  <div class="foot">selection log <b>inspect</b></div></a>
- ${channels.slice(1).map((title,j)=>`<a class="win" href="#/HZ.${j+1}"><div class="h"><b>HZ.${j+1}</b><span class="cut1">${title}</span><em>${stats.length?value(j+1,stats[j+1]):'— '+units[j+1]}</em></div>
- <div class="poolpick"><span class="str"><b>${cfg.preview?'TEST':'HostZero'} / SOL</b><span>5s · UTC</span></span>
- <canvas data-metric="${j+1}" aria-label="HostZero ${title}"></canvas></div>
+ ${channels.slice(1).map((title,j)=>`<a class="win" href="#/G.${j+1}"><div class="h"><b>G.${j+1}</b><span class="cut1">${title}</span><em>${stats.length?value(j+1,stats[j+1]):'— '+units[j+1]}</em></div>
+ <div class="poolpick"><span class="str"><b>${cfg.preview?'TEST':'$GUEST'} / SOL</b><span>5s · UTC</span></span>
+ <canvas data-metric="${j+1}" aria-label="GUEST ${title}"></canvas></div>
  <div class="foot">${captions[j+1]}<b>inspect</b></div></a>`).join('')}</div></details></div>${banner()}`;
  if(board)$('#obs-placeholder').replaceWith(board);
  mount(market);$$('[data-metric]').forEach(el=>trace(el,points,+el.dataset.metric))
@@ -534,9 +534,9 @@ function home(){
 const sol=x=>Number(x.toPrecision(4)).toString();
 function trades(){
  const rows=all();
- page.innerHTML=`<div class="arch"><div class="big"><em>${num(rows.length)} HostZero swaps</em> on Solana</div>${banner()}
+ page.innerHTML=`<div class="arch"><div class="big"><em>${num(rows.length)} GUEST swaps</em> on Solana</div>${banner()}
  <div class="actions"><input id="query" type="search" placeholder="wallet, ticker, mint or signature" aria-label="search trades"><select id="side" aria-label="side"><option>all</option><option>buy</option><option>sell</option></select><button id="export">export JSON</button><span id="count"></span></div><div id="ledger"></div></div>`;
- const run=()=>{const q=$('#query').value.toLowerCase(),f=$('#side').value;const found=rows.filter(r=>(f==='all'||(r.buy?'buy':'sell')===f)&&[r.wallet,r.symbol,r.market,r.signature].some(v=>v.toLowerCase().includes(q)));$('#count').textContent=found.length+' matches';$('#ledger').innerHTML=ledgerRows(found,true);$('#export').onclick=()=>download('HostZero-swaps',found)};
+ const run=()=>{const q=$('#query').value.toLowerCase(),f=$('#side').value;const found=rows.filter(r=>(f==='all'||(r.buy?'buy':'sell')===f)&&[r.wallet,r.symbol,r.market,r.signature].some(v=>v.toLowerCase().includes(q)));$('#count').textContent=found.length+' matches';$('#ledger').innerHTML=ledgerRows(found,true);$('#export').onclick=()=>download('GUEST-swaps',found)};
  $('#query').value=filters.query;$('#side').value=filters.side;
  $('#query').oninput=e=>{filters.query=e.target.value;run()};$('#side').onchange=e=>{filters.side=e.target.value;run()};run()
 }
@@ -552,18 +552,18 @@ const policies=[
  ['Sell volume','Sum the SOL received from sales of the official token. A transfer to another wallet is not a sale.']
 ];
 function agentLog(i){
- const checks=(state.record?.decisions||[]).filter(r=>i===0||r.agent==='HZ.'+i),delivery=infectionRows().filter(r=>!i||r.agent==='HZ.'+i);
- return `<div class="decision"><div class="actions"><b>${i?'HZ.'+i:'All agents'} / selection record</b>
+ const checks=(state.record?.decisions||[]).filter(r=>i===0||r.agent==='G.'+i),delivery=infectionRows().filter(r=>!i||r.agent==='G.'+i);
+ return `<div class="decision"><div class="actions"><b>${i?'G.'+i:'All agents'} / selection record</b>
  <span>${checks.length} reviews · <em>${delivery.length} infected</em> · ${delivery.filter(r=>r.outcome==='bought').length} bought more</span>${link('infections','inspect deliveries')}</div>
  ${table(['reviewed UTC','agent','wallet','decision','reason','proof'],checks.map(r=>[stamp(Date.parse(r.time)),esc(r.agent),addr(r.wallet),esc(r.decision),esc(r.reason),HZ.sig(r.signature)?receipt(r):'—']))}
  ${checks.length?'':'<p class="d">No selection records published for this signal.</p>'}</div>`
 }
 function coordinator(){
  const hits=infectionRows(),groups=channels.slice(1).map((c,j)=>{
-  const id='HZ.'+(j+1),rec=hits.filter(h=>h.agent===id);
+  const id='G.'+(j+1),rec=hits.filter(h=>h.agent===id);
   return [link(id,id),c,num(rec.length),num(rec.filter(h=>h.outcome==='bought').length),num(rec.filter(h=>h.outcome==='holding').length)]
  });
- page.innerHTML=`<div class="arch"><div class="big"><em>HZ.0</em> / coordinator</div><p>${policies[0][1]} ${link('training','review performance')}</p>
+ page.innerHTML=`<div class="arch"><div class="big"><em>G.0</em> / coordinator</div><p>${policies[0][1]} ${link('training','review performance')}</p>
  <div class="hz-split"><div>${table(['window','signal','infected','bought more','holding'],groups)}</div>
  <div class="detail"><h2>How a wallet enters the count</h2><p>1. A wallet signs an invitation.</p><p>2. The latest eligible observer match is saved at enrollment. Unmatched wallets stay in the queue.</p><p>3. The first confirmed delivery adds the wallet. Later buys and exits change its outcome.</p>${link('infections','all infections')} · ${link('archive','event archive')}</div></div>
  <h2>Dispatch order</h2>${selection.block('queue')}<p>${link('decisions','selection log & enrollment proof')}</p>
@@ -574,26 +574,26 @@ function coordinator(){
 function agent(i){
  if(!i)return coordinator();
  const m=focused(),rows=all(),points=series(rows);
- page.innerHTML=`<div class="arch"><div class="big">${icon()} <em>HZ.${i}</em> · HostZero / ${channels[i]}</div>
+ page.innerHTML=`<div class="arch"><div class="big">${icon()} <em>G.${i}</em> · GUEST / ${channels[i]}</div>
  <p>${policies[i][1]} Each point covers five seconds. ${link('docs/agents','measurement rules')}</p>
- <div class="hz-split"><div><div class="graph"><canvas id="trace" aria-label="HostZero activity"></canvas></div>
+ <div class="hz-split"><div><div class="graph"><canvas id="trace" aria-label="GUEST activity"></canvas></div>
  <p>Latest ${' · ' + (points.length?value(i,points.at(-1).values[i]):'Awaiting swaps')} · ${link('trades','inspect swaps')}</p></div>
  <div id="list">${table(['interval UTC',channels[i]],points.slice().reverse().map(p=>[time(p.t),value(i,p.values[i])]))}</div></div>
- ${agentLog(i)}<h2>HostZero wallet activity</h2>${table(['wallet','first seen UTC','last seen UTC','buys','sells','explore'],HZ.rollup(rows).wallets.map(w=>[addr(w.wallet),time(w.first),time(w.last),w.buys,w.sells,link('web/'+w.wallet,'connections')]))}${banner()}</div>`;
+ ${agentLog(i)}<h2>GUEST wallet activity</h2>${table(['wallet','first seen UTC','last seen UTC','buys','sells','explore'],HZ.rollup(rows).wallets.map(w=>[addr(w.wallet),time(w.first),time(w.last),w.buys,w.sells,link('web/'+w.wallet,'connections')]))}${banner()}</div>`;
  trace($('#trace'),points,i)
 }
 function web(){
  const rows=all(),list=HZ.rollup(rows).wallets.sort((a,b)=>b.buys+b.sells-a.buys-a.sells);
- page.innerHTML=`<div class="arch"><div class="big"><em>${num(list.length)} wallets</em> trading HostZero</div>
- <p>Each line connects a wallet to the HostZero pool. Gold marks repeat buyers. ${link('archive','event archive')}</p>
+ page.innerHTML=`<div class="arch"><div class="big"><em>${num(list.length)} wallets</em> trading GUEST</div>
+ <p>Each line connects a wallet to the GUEST pool. Gold marks repeat buyers. ${link('archive','event archive')}</p>
  <div class="actions"><input id="lookup" type="search" aria-label="wallet search" placeholder="find a wallet"><button id="multi">repeat buyers</button><button id="every">all wallets</button><span id="total"></span></div>
- <div class="hz-split"><div class="graph tall"><canvas id="web" aria-label="HostZero wallet map"></canvas></div><div id="list"></div></div>${banner()}</div>`;
+ <div class="hz-split"><div class="graph tall"><canvas id="web" aria-label="GUEST wallet map"></canvas></div><div id="list"></div></div>${banner()}</div>`;
  const q=$('#lookup');q.value=filters.web??(HZ.mint(part)?part:'');
  let subset=[],points=[];
  const el=$('#web'),paint=canvas(el,(c,w,h)=>{
   const positions=new Map(state.list.map((m,i)=>[m.mint,[w/2,(i+1)*h/(state.list.length+1)]]));
   if(!rows.length){
-   text(c,'HostZero / wallet map',w/2,h*.63,white,'center');
+   text(c,'GUEST / wallet map',w/2,h*.63,white,'center');
    text(c,'Awaiting the first trading wallet',w/2,h*.63+24,gray,'center')
   }
   const visible=subset.slice(0,200);
@@ -603,7 +603,7 @@ function web(){
    n.markets.forEach(k=>line(c,x,y,...positions.get(k),n.buys>1?'#aa3228':'#333'));return {n,x,y}
   });
   for(const {n,x,y} of points){c.fillStyle=n.buys>1?'#ffce00':'#ccc';c.fillRect(x-2,y-2,4,4)}
-  state.list.forEach(m=>{const [x,y]=positions.get(m.mint);c.fillStyle='#000';c.fillRect(x-50,y-9,100,18);text(c,"HostZero",x,y,red,'center')})
+  state.list.forEach(m=>{const [x,y]=positions.get(m.mint);c.fillStyle='#000';c.fillRect(x-50,y-9,100,18);text(c,"GUEST",x,y,red,'center')})
  });
  function run(){
   subset=list.filter(n=>(!filters.multi||n.buys>1)&&n.wallet.toLowerCase().includes(q.value.toLowerCase()));
@@ -615,11 +615,11 @@ function web(){
 }
 function training(){
  const report=state.list.filter(m=>m.rows.length).map((m,i)=>{const {wallets,buys,sells}=HZ.rollup(m.rows),buyers=wallets.filter(w=>w.buys),repeat=buyers.filter(w=>w.buys>1);
- return [link('HZ.2',icon(m)+'HostZero'),num(buyers.length),repeat.length,buyers.length?num(repeat.length*100/buyers.length)+'%':'—',num(buys),num(sells),num(buys-sells)]});
+ return [link('G.2',icon(m)+'GUEST'),num(buyers.length),repeat.length,buyers.length?num(repeat.length*100/buyers.length)+'%':'—',num(buys),num(sells),num(buys-sells)]});
  page.innerHTML=`<div class="arch"><div class="big">Which buyers <em>come back?</em></div>
- <p>${link('decisions','selection log')} · Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
+ <p>${link('decisions','selection log')} · Review repeat purchases in the latest GUEST swaps. One wallet can place multiple orders in a single transaction.</p>
  ${table(['pool','buyers','repeat','share','buy SOL','sell SOL','net SOL'],report)}
- <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
+ <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For GUEST campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
  <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${selection.block('scores')}${watch.diagnostics()}${banner()}</div>`
 }
 
@@ -628,7 +628,7 @@ function drafts(type){
  page.innerHTML=`<div class="arch"><div class="big">Your ${coin?'coin drafts':'campaign plans'}</div><p>Only saved in this browser. ${link(type,coin?'prepare another coin':'plan a campaign')}</p><div id="items"></div></div>`;
  $('#items').innerHTML=plans.length?table(['saved','name','audience','actions'],plans.map((r,i)=>[esc(r.date.slice(0,10)),esc(r.name),esc(r.audience),`<button data-edit="${i}">edit</button> <button data-dl="${i}">export</button> <button data-del="${i}">delete</button>`])):'<p class="d">No saved drafts yet.</p>';
  $$('[data-edit]').forEach(el=>el.onclick=()=>location.hash='/'+type+'/edit/'+el.dataset.edit);
- $$('[data-dl]').forEach(el=>el.onclick=()=>download('HostZero-'+type,plans[el.dataset.dl]));
+ $$('[data-dl]').forEach(el=>el.onclick=()=>download('GUEST-'+type,plans[el.dataset.dl]));
  $$('[data-del]').forEach(el=>el.onclick=()=>{if(confirm('Delete this draft from this browser?')){plans.splice(+el.dataset.del,1);save(type,plans);render()}});
 }
 let loading,who='',book=[],snapshot=null,registryError='',reading=false,repeatRead=false,sourceRecord=null;
@@ -637,7 +637,7 @@ function chain(){
  if(window.HostChain)return Promise.resolve(window.HostChain);
  if(loading)return loading;
  loading=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='chain.js?v=hz12';
+  const script=document.createElement('script');script.src='chain.js?v=guest1';
   script.onload=()=>window.HostChain?resolve(window.HostChain):reject(Error('Wallet module unavailable.'));
   script.onerror=()=>{loading=null;reject(Error('Unable to load wallet tools. Retry.'))};
   document.head.append(script)
@@ -652,7 +652,7 @@ function session(){
 window.addEventListener('hzwallet',session);
 function popup(){
  const box=document.createElement('dialog');box.className='review';document.body.append(box);
- box.innerHTML='<div class="cap"><b>HostZero / Solana mainnet</b><button class="e">close</button></div><article></article><p role="status"></p>';
+ box.innerHTML='<div class="cap"><b>GUEST / Solana mainnet</b><button class="e">close</button></div><article></article><p role="status"></p>';
  box.querySelector('button').onclick=()=>box.close();box.onclose=()=>box.remove();box.showModal();
  return [box,box.querySelector('article'),box.querySelector('[role=status]')]
 }
@@ -719,7 +719,7 @@ function review(key,row){
  const notes={claim:'Collect direct creator fees to your connected wallet. This amount may include other mints. Check network fees and possible account rent before signing.',launch:'The metadata approval publishes your artwork and description. A separate transaction creates the Pump coin and executes the initial buy. The creator keeps fee rights. Network fees and account rent are extra.',campaign:'Your plan becomes public. This signed memo registers the campaign. Your SOL budget remains in your wallet. Approve a single delivery or a batch in your wallet.',join:'Accept this invitation on Solana. Your address and inviter will be public. You pay a network fee. No token approval is requested.',delivery:'Confirm the amount per wallet and each destination. Missing token accounts require additional SOL.'};
  body.innerHTML=`<h2>${kind}</h2>${table([],Object.entries(row).filter(([k])=>k!=='image').map(([k,v])=>[esc(k==='amount'?'per wallet':k),Array.isArray(v)?v.map(esc).join('<br>'):esc(v)||'—']))}
  <p>${notes[kind]}</p><div class="actions"><button data-download>export JSON</button><button class="act" data-send></button></div>`;
- body.querySelector('[data-download]').onclick=()=>download('HostZero-'+kind,row);
+ body.querySelector('[data-download]').onclick=()=>download('GUEST-'+kind,row);
  const go=body.querySelector('[data-send]');let prepared=null;
  function label(){go.textContent=!who?'connect wallet':kind==='launch'?'publish metadata & check costs':'check costs'}
  label();
@@ -765,6 +765,8 @@ async function observe(){
  }
 }
 const receiptSig=r=>r.metadata?.transaction||r.signature;
+// Only relabel internal agent IDs for the UI. Preserve signed records and the v1 API namespace.
+const guestAgent = row => /^HZ\.[0-7]$/.test(row.agent) ? {...row,agent:'G.'+row.agent.slice(-1)} : row;
 function merged(){
  const official=cfg.mint,base=sourceRecord||{},allEvents=[...(base.events||[])];
  const launches=[...(base.launches||[])],campaigns=[...(base.campaigns||[])],decisions=[...(base.decisions||[])];
@@ -796,7 +798,7 @@ function merged(){
   metrics.hosts??=new Set(book.filter(r=>r.mint===official&&r.kind==='join').map(r=>r.signer)).size;
   if(sends.length)metrics.costSol??=sol(sends.reduce((sum,r)=>sum+Number(r.metadata.fee),0)/1e9/sends.length)
  }
- return {...base,events:allEvents,launches,campaigns,decisions,outcomes,metrics}
+ return {...base,events:allEvents.map(guestAgent),launches,campaigns,decisions:decisions.map(guestAgent),outcomes,metrics}
 }
 async function loadBook(){
  if(reading){repeatRead=true;return}
@@ -938,7 +940,7 @@ function detail(id=part){
  
  page.innerHTML=`<div class="arch"><div class="big">${artwork(r)}${esc(r.metadata.name)} · <em>${members.length} joined</em></div>
  <div class="hz-split"><div class="detail">
- <h2>${r.metadata.external?'Official HostZero · Pump launch':r.kind==='launch'?'Pump launch':'Distribution campaign'}</h2>
+ <h2>${r.metadata.external?'Official GUEST · Pump launch':r.kind==='launch'?'Pump launch':'Distribution campaign'}</h2>
  ${r.kind==='launch'||r.metadata.external?ext('https://pump.fun/coin/'+r.mint,'open on pump.fun')+' · ':''}${ext('https://solscan.io/tx/'+part,'root receipt')}
  <p>mint · ${addr(r.mint)}　root · ${addr(root)}</p>
  <p>${esc(r.metadata.audience||'Open by invitation.')}</p>
@@ -1008,7 +1010,7 @@ function wireForm(key,update){
    if(ev.submitter?.value==='review'&&key==='launch'&&!row.image){msg.textContent='Select artwork before publishing.';return}
    if(!row.name.trim()){msg.textContent='Enter a name or address.';return}
    if(ev.submitter?.value==='review'){review(key,row);return}
-   if(ev.submitter?.value==='export'){download('HostZero-'+key,row);msg.textContent='Draft exported.';return}
+   if(ev.submitter?.value==='export'){download('GUEST-'+key,row);msg.textContent='Draft exported.';return}
    if(existing)plans[i]=row;else plans.unshift(row);
    if(!save(key,plans))throw Error();
    location.hash='/'+key+'/drafts'
@@ -1083,6 +1085,7 @@ function docs(){
  const focus=entries.find(x=>x[0]===part);if(focus)requestAnimationFrame(()=>document.getElementById('entry-'+focus[0])?.scrollIntoView());
 }
 function artwork(r){
+ if(cfg.mint&&r?.mint===cfg.mint)return '<img class="token-mark" src="guest.png" alt="GUEST">';
  const url=r?.metadata?.image||r?.image;
  return typeof url==='string'&&url.startsWith(cfg.endpoint+'/storage/v1/object/public/hostzero-art/')?`<img class="token-mark" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`:''
 }
@@ -1090,7 +1093,7 @@ function listings(coin){
  const key=coin?'launch':'ads',list=(state.record?.[coin?'launches':'campaigns']||[]).filter(r=>HZ.mint(r.mint)&&HZ.sig(r.signature));
  const draw=()=>{
  const match=$('#query').value.toLowerCase(),rs=list.filter(x=>[x.name,x.mint,x.symbol].join(' ').toLowerCase().includes(match));
- $('#ledger').innerHTML=table(['token','mint','first host','hosts','depth','status','proof'],rs.map(r=>[r.local?link('c/'+r.signature,artwork(r)+esc(r.name)+' · '+esc(r.symbol)):esc(r.name)+' · '+esc(r.symbol),addr(r.mint),HZ.mint(r.root)?addr(r.root):'—',esc(r.hosts),esc(r.depth),esc(r.status),ext('https://solscan.io/tx/'+r.signature,'transaction')]))+(rs.length?'':`<p>No matching HostZero records. ${link(key,coin?'launch a coin':'start a campaign')}</p>`)
+ $('#ledger').innerHTML=table(['token','mint','first host','hosts','depth','status','proof'],rs.map(r=>[r.local?link('c/'+r.signature,artwork(r)+esc(r.name)+' · '+esc(r.symbol)):esc(r.name)+' · '+esc(r.symbol),addr(r.mint),HZ.mint(r.root)?addr(r.root):'—',esc(r.hosts),esc(r.depth),esc(r.status),ext('https://solscan.io/tx/'+r.signature,'transaction')]))+(rs.length?'':`<p>No matching GUEST records. ${link(key,coin?'launch a coin':'start a campaign')}</p>`)
  };
  page.innerHTML=`<div class="arch"><div class="big">All ${coin?'coins':'campaigns'} · <em>${list.length} published</em></div><p>Only finalized records appear here. ${esc(registryError)}</p>
  <div class="actions"><input id="query" type="search" aria-label="search" placeholder="name, ticker or mint">${link(key,coin?'+ launch a coin':'+ new campaign')}${link(key+'/drafts',read(key).length+' drafts')}</div><div id="ledger"></div></div>`;
@@ -1113,27 +1116,28 @@ function records(){
  const run=()=>{
  const v=$('#lookup').value.toLowerCase(),k=$('#kind').value,rs=list.filter(r=>(k==='all'||r.kind===k)&&[r.wallet,r.signature,r.parent].join(' ').toLowerCase().includes(v));
  $('#ledger').innerHTML=table(holders?['wallet','balance','share','source','rewards','proof']:['wallet','parent','generation','event','proof'],rs.map(r=>[addr(r.wallet),...(holders?[esc(r.balance),esc(r.share),esc(r.kind),esc(r.rewards)]:[HZ.mint(r.parent)?addr(r.parent):'root',esc(r.generation),esc(r.kind)]),ext('https://solscan.io/tx/'+r.signature,'verify')]))+(rs.length?'':'<p>No indexed records for this selection.</p>');
- $('#export').disabled=!rs.length;$('#export').onclick=()=>download('HostZero-'+view,rs)
+ $('#export').disabled=!rs.length;$('#export').onclick=()=>download('GUEST-'+view,rs)
  };
  $('#export').textContent='export JSON';$('#kind').onchange=$('#lookup').oninput=run;run();if(part==='lookup')$('#lookup').focus()
 }
 function portrait(){
- page.innerHTML=`<div class="self"><div class="ptop"><div class="hzportrait"><img src="hostzero.png" alt="HostZero"></div><div><div class="big">HostZero · self-portrait</div><p>One zero, eight spokes. The red slash marks the starting point. Each spoke is a path to another host.</p><a href="hostzero.png" download="HostZero.png">download the logo</a></div></div>
- <section><h2>HostZero in plain text</h2><p>Official HostZero swaps only. Each block represents the SOL volume in a five-second interval, scaled to that pool’s peak.</p><pre id="ascii"></pre><button id="txt">download ASCII</button> · ${link('web','wallet map')}</section></div>`;
+ page.innerHTML=`<div class="self"><div class="ptop"><div class="hzportrait"><img src="guest.png" alt="GUEST"></div><div><div class="big">GUEST · self-portrait</div><p>Two faces, one host. The white face stays perfectly still. The little red one in its eye is already smiling.</p><a href="guest.png" download="GUEST.png">download the logo</a></div></div>
+ <section><h2>GUEST in plain text</h2><p>Official GUEST swaps only. Each block represents the SOL volume in a five-second interval, scaled to that pool’s peak.</p><pre id="ascii"></pre><button id="txt">download ASCII</button> · ${link('web','wallet map')}</section></div>`;
  const lines=state.list.map(m=>{const b=HZ.candles(m.rows,5).slice(-70),max=Math.max(...b.map(x=>x.b+x.s));return m.symbol.padEnd(16)+b.map(x=>'▁▂▃▄▅▆▇█'[Math.floor((x.b+x.s)/max*7)]).join('')});
  $('#ascii').textContent=lines.join('\n')||'No swaps recorded.';$('#txt').disabled=!all().length;
- $('#txt').onclick=()=>{const a=document.createElement('a');a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(lines.join('\n'));a.download='HostZero.txt';a.click()}
+ $('#txt').onclick=()=>{const a=document.createElement('a');a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(lines.join('\n'));a.download='GUEST.txt';a.click()}
 }
 function how(){
  page.innerHTML=`<div class="how"><div class="hero"><div><div class="big">What happens <em>after the airdrop?</em></div>
- <p class="lead">A token can reach thousands of addresses and stop there. HostZero follows the next move. Does the recipient buy more? Does another wallet join?</p>
+ <p class="lead">A token can reach thousands of addresses and stop there. GUEST follows the next move. Does the recipient buy more? Does another wallet join?</p>
  <p class="lead">Start with one wallet. Count each verified transfer, then follow the branches that keep growing.</p>
- <p>${link('web','explore HostZero wallets')} · ${link('docs','read the methodology')}</p></div>
- <div class="hzportrait"><img src="hostzero.png" alt="HostZero"></div></div>
+ <p>${link('web','explore GUEST wallets')} · ${link('docs','read the methodology')}</p></div>
+ <div class="hzportrait"><img src="guest.png" alt="GUEST"></div></div>
  ${steps.map(([title,body,k,t,fields],i)=>`<section><div><h2><u>${i+1}</u><span>${title}</span></h2><p>${body}</p>${link(k,t)}</div><div class="hp"><p class="d">record / ${String(i+1).padStart(2,'0')}</p>${table([],fields.map(x=>x.split('|')))}</div></section>`).join('')}</div>`
 }
 function render(){
  reset();watch.reset();page.replaceChildren();[view='',part='',sub='']=location.hash.replace(/^#\/?/,'').split('/');
+ if(/^HZ\.[0-7]$/.test(view))view='G.'+view.slice(-1);
  header();
  const routes={'':home,infections,w:wallet,holders:records,archive:records,trades,web,training,pad:()=>listings(true),self:portrait};
  if(view==='archive'&&part==='infected')infections();
@@ -1148,13 +1152,13 @@ function render(){
  else if(view==='ads')campaign();
  else if(['docs','terms','privacy'].includes(view))docs();
  else if(view==='how')how();
- else if(/^HZ\.[0-7]$/.test(view))live(()=>agent(+view.slice(-1)));
+ else if(/^G\.[0-7]$/.test(view))live(()=>agent(+view.slice(-1)));
  else if(['archive','holders','pad'].includes(view)){routes[view]();if(view==='holders')holderTools()}
  else if(Object.hasOwn(routes,view))live(routes[view]);
- else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`;
+ else page.innerHTML=`<p class="big">No GUEST record at this address.</p><p>${link('','return home')}</p>`;
  if(['launch','ads','pad','official','c','rewards'].includes(view))pending()
- if(!view||view==='training'||view==='HZ.0')watch.read();
- if(view==='training'||view==='HZ.0')selection.sync()
+ if(!view||view==='training'||view==='G.0')watch.read();
+ if(view==='training'||view==='G.0')selection.sync()
 }
 applyConfig({mint:cfg.mint,handle:cfg.x});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});
