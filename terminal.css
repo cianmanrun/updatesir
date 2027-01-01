@@ -45,3 +45,10 @@
 .terminal .chart .cap b{max-width:120px;overflow:hidden;text-overflow:ellipsis}
 .terminal .feed .cap{overflow:hidden;white-space:nowrap}
 @media(max-width:460px){.terminal .chart .cap b{max-width:82px}.terminal .chart .cap{min-height:24px}.terminal .feed .cap{white-space:normal}}
+
+.scan .win .poolpick{display:flex;flex:1;flex-direction:column;min-height:0}
+.scan .badge,.terminal .badge{background:none;width:20px;height:20px}
+.scan .win .h em{white-space:nowrap}
+.terminal .empty-feed{display:grid;place-items:center;min-height:175px;border-bottom:1px solid #222;color:#888}
+#tabs .on em{color:#ddd}
+.terminal .feed .scroll:has(tbody:empty){height:auto}
