@@ -5,6 +5,8 @@
 // The numbers of the server (agents, wallets, coins, trades, answers, counted from 0 for ever) become numbers of this page here and nowhere else.
 // What the server says about totals wins: the page only holds the last answers, so it cannot count by itself.
 (() => {
+  // the present of a coin somebody is about to open: asked for when the pointer comes to rest on its link, so that it is here at the click. two at a time, an old one counts for nothing, what it missed comes with the stream
+  const EARLY = new Map(), FRESH = 6000; let asking = 0; const early = (id) => { const t = performance.now(); for (const [k, x] of EARLY) if (t - x.at > FRESH) EARLY.delete(k); if (EARLY.has(id) || asking > 1) return; asking++; EARLY.set(id, { at: t, p: fetch(`/api/c/${id}/snap`).then((r) => r.ok ? r.json() : null).then((x) => { if (x) x.came = performance.now(); return x; }).catch(() => null).finally(() => { asking--; }) }); };
   const MADE = window.Store, SHELF = window.Shelf, make = (ID) => { const MAIN = !ID, BASE = MAIN ? '/api/' : `/api/c/${ID}/`, LAG = 700, /* the lines of an answer are written out sign by sign, so the page runs this many ms behind */ QUIET = 12000, FULL = { turns: 1500, trades: 6000, people: 25000 };
   const wait = (ms) => new Promise((z) => setTimeout(z, ms)), tired = { n: 0, till: 0 };
   // a question to the server. when it is away or says «too fast», the whole page keeps quiet for a while, longer every time and never as long as its neighbour
@@ -89,8 +91,8 @@
   const shop = () => { if (!MAIN || L.t0 === null || !L.cfg.mint) return; if (resting && L.life.state !== 'before') sleep(); window.SIRCA?.(L.cfg.mint); };
   // the site is away: asked again after half a second, then less often, never more than 5 s apart. everybody at another moment
   const pause = (k) => Math.min(5000, 500 * 1.6 ** k) * (.7 + .3 * Math.random());
-  let cut = null; const fresh = async () => { for (let k = 0; ; k++) { /* a coin that was left before it was here lets its question go: a browser has six at a time */ while (!MAIN && resting && !over) await wait(60); if (!MAIN && over) return null; cut = MAIN ? null : new AbortController(); const r = await fetch(BASE + 'snap', cut ? { signal: cut.signal } : undefined).catch(() => null); if (cut?.signal.aborted) { k = -1; continue; } if (!MAIN && (over || r?.status === 404)) { L.none = !over; return null; } if (r?.ok) { const x = await r.json().catch(() => null); if (x?.v === 1) return x; } /* everybody waits a different while, and longer every time */ L.onwait?.(k); await wait(pause(k)); } };
-  const set = (x) => { build(x); shop(); kept = x.t0 === null ? { x, after: [] } : null; FEED.now = x.now - L.zero - LAG; FEED.z = performance.now(); };
+  let cut = null; const fresh = async () => { for (let k = 0; ; k++) { /* a coin that was left before it was here lets its question go: a browser has six at a time */ while (!MAIN && resting && !over) await wait(60); if (!MAIN && over) return null; const was = MAIN ? null : EARLY.get(ID); if (was) { EARLY.delete(ID); if (performance.now() - was.at < FRESH) { const x = await was.p; if (over) return null; if (x?.v === 1 && performance.now() - x.came < FRESH) return x; if (resting) { k = -1; continue; } } } cut = MAIN ? null : new AbortController(); const r = await fetch(BASE + 'snap', cut ? { signal: cut.signal } : undefined).catch(() => null); if (cut?.signal.aborted) { k = -1; continue; } if (!MAIN && (over || r?.status === 404)) { L.none = !over; return null; } if (r?.ok) { const x = await r.json().catch(() => null); if (x?.v === 1) return x; } /* everybody waits a different while, and longer every time */ L.onwait?.(k); await wait(pause(k)); } };
+  const set = (x) => { build(x); shop(); kept = x.t0 === null ? { x, after: [] } : null; FEED.now = x.now - L.zero - LAG; FEED.z = x.came ?? performance.now(); };
   let ES = null, bad = 0, anew = 0, dry = 0, over = false, resting = false;
   // nobody looks at it: no stream and no question. before the launch SIR's own never rests, everybody has to hear that moment
   const sleep = () => { if (MAIN && L.t0 === null) return; ES?.close(); ES = null; }, rest = (on) => { if (on && !MAIN && !L.ok) cut?.abort(); if (over || resting === on) return; resting = on; if (on) return sleep(); bad = dry = 0; if (F && !ES && !anew) open(); };
@@ -190,5 +192,5 @@
     begin: async () => { const x = await fresh(); if (!x || over) return false; set(x); L.ok = true; await look(); if (!resting) open(); L.every = [setInterval(guard, 2000), setInterval(look, 300)]; door(addEventListener); return true; }, end: () => { over = true; door(removeEventListener); ES?.close(); ES = null; for (const t of L.every || []) clearInterval(t); PX.clear(); MEN.clear(); },
     start: async (SITE) => { window.Store = (r) => r === R ? S : MADE(r); window.Shelf = (s, b) => s === S ? shelf : SHELF(s, b); set(await fresh()); document.getElementById('go')?.remove(); await look(); SITE(R, FEED); if (!still()) open(); door(addEventListener); setInterval(guard, 2000); setInterval(look, 300); addEventListener('hashchange', () => setTimeout(look, 0)); return L; } });
   return L; };
-  window.SIRLIVE = make(null); window.SIRLIVE.coin = make;
+  window.SIRLIVE = make(null); window.SIRLIVE.coin = make; window.SIRLIVE.early = early;
 })();
