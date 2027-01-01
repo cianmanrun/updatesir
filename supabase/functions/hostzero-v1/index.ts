@@ -1,4 +1,4 @@
-﻿import bs58 from "npm:bs58@6.0.0"
+import bs58 from "npm:bs58@6.0.0"
 const base=Deno.env.get("SUPABASE_URL")!, key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
 const origins=['https://cianmanrun.github.io','http://127.0.0.1:46833','http://localhost:8080','http://127.0.0.1:8080']
 const pub=base+'/storage/v1/object/public/hostzero-art/'
@@ -36,7 +36,7 @@ async function account(mint:string){
  return {program:v.owner,decimals:v.data.parsed.info.decimals,supply:v.data.parsed.info.supply}
 }
 async function gateway({method,params,id}:any){
- const allowed=['getLatestBlockhash','getBlockHeight','getGenesisHash','getBalance','getAccountInfo','getMultipleAccounts','getFeeForMessage','simulateTransaction','getSignatureStatuses']
+ const allowed=['getLatestBlockhash','getBlockHeight','getGenesisHash','getBalance','getAccountInfo','getMultipleAccounts','getFeeForMessage','simulateTransaction','getSignatureStatuses','getMinimumBalanceForRentExemption']
  check(allowed.includes(method)&&Array.isArray(params)&&params.length<=3&&JSON.stringify(params).length<6000,'Unsupported RPC call')
  if(method==='getMultipleAccounts')check(Array.isArray(params[0])&&params[0].length<=10)
  if(method==='getSignatureStatuses')check(Array.isArray(params[0])&&params[0].length<=5)
@@ -115,11 +115,11 @@ async function follow({delivery,purchase}:any){
   const {accountKeys:keys,instructions}=tx.transaction.message
   const i=keys.findIndex((x:any)=>x.pubkey===wallet&&x.signer)
   const delta=(kind:string)=>tx.meta[kind+'TokenBalances'].filter((t:any)=>t.owner===wallet&&t.mint===mint).reduce((v:bigint,t:any)=>v+BigInt(t.uiTokenAmount.amount),0n)
-  const calls=[...instructions,...tx.meta.innerInstructions.flatMap((t:any)=>t.instructions)]
+  const calls=[...instructions,...(tx.meta.innerInstructions||[]).flatMap((t:any)=>t.instructions)]
   const matches=calls.some((x:any)=>{
    if(!x.data||!x.accounts?.includes(wallet)||!x.accounts?.includes(mint)||![pump,'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA'].includes(x.programId))return false
    const op=Array.from(bs58.decode(x.data).slice(0,8),b=>b.toString(16).padStart(2,'0')).join('')
-   return ['66063d1201daebea','38fc74089edfcd5f','b817ee6167c5d33d','c2ab1c46684d5b2f'].includes(op)
+   return ['66063d1201daebea','38fc74089edfcd5f','b817ee6167c5d33d','c2ab1c46684d5b2f','c62e1552b4d9e870'].includes(op)
   })
   check(i>=0&&matches&&delta('post')>delta('pre')&&tx.meta.preBalances[i]-tx.meta.postBalances[i]>(i===0?tx.meta.fee:0),'No qualifying SOL purchase found.')
   verified=purchase;when=new Date(tx.blockTime*1000).toISOString()
@@ -187,10 +187,53 @@ async function record({signature,kind,mint,campaign,parent,recipient,plan}:any){
    const change=amount('post')-amount('pre')
    check(change>0n&&tx.meta.postTokenBalances.some((b:any)=>b.mint===mint&&b.owner===recipient&&keys[b.accountIndex].pubkey===transfer.parsed.info.destination),'No verified increase.')
    row.recipient=recipient;row.generation=opt.generation;row.parent=opt.parent
-   row.metadata={raw:change.toString(),decimals:transfer.parsed.info.tokenAmount.decimals,acceptance:opt.signature,fee:tx.meta.fee}
+   row.metadata={destination:transfer.parsed.info.destination,raw:change.toString(),decimals:transfer.parsed.info.tokenAmount.decimals,acceptance:opt.signature,fee:tx.meta.fee}
   }
  }
  return (await internal(db,'POST',row))[0]
+}
+// The scheduler can read and reconcile confirmed activity, never sign transactions.
+async function reconcile(delivery:string){
+ const taskPath='/rest/v1/hz_tasks?delivery=eq.'+delivery
+ const [task]=await internal(taskPath)
+ const receipt=await find('signature=eq.'+delivery+'&kind=eq.delivery')
+ check(receipt&&task,'Missing worker record')
+ let obs=await follow({delivery})
+ const target=receipt.metadata.destination
+ const cursor:any={}
+ if(!obs.purchase&&valid(target)){
+  const page=await rpc('getSignaturesForAddress',[target,{
+   commitment:'finalized',limit:4,until:task.checkpoint||delivery,...(task.page_before?{before:task.page_before}:{})
+  }])
+  for(const entry of page){
+   if(entry.err||entry.slot<=receipt.slot)continue
+   try{
+    obs=await follow({delivery,purchase:entry.signature})
+    if(obs.purchase)break
+   }catch(e){
+    if(!(e instanceof Rejected&&e.status===400))throw e
+   }
+  }
+  const head=task.page_head||page[0]?.signature||task.checkpoint
+  if(page.length===4&&!obs.purchase){
+   cursor.page_before=page.at(-1).signature;cursor.page_head=head
+  }else Object.assign(cursor,{page_before:null,page_head:null,checkpoint:head})
+ }
+ const age=Date.now()-Date.parse(receipt.block_time)
+ const delay=cursor.page_before?60000:age>7*86400000?86400000:age>86400000?3600000:300000
+ await internal(taskPath,'PATCH',{...cursor,due_at:new Date(Date.now()+delay).toISOString(),scanned_at:new Date().toISOString(),last_error:null})
+}
+async function worker(ticket:string){
+ check(typeof ticket==='string'&&/^[a-f0-9-]{36}$/.test(ticket),'Invalid worker ticket',403)
+ const rows=await internal('/rest/v1/rpc/hz_take','POST',{ticket})
+ const results=await Promise.allSettled(rows.map(async({delivery}:any)=>{
+  try{await reconcile(delivery)}
+  catch(e){
+   await internal('/rest/v1/hz_tasks?delivery=eq.'+delivery,'PATCH',{last_error:'Read failed. Retrying.'})
+   throw e
+  }
+ }))
+ return {checked:results.length,failed:results.filter(r=>r.status==='rejected').length}
 }
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')||''
@@ -205,6 +248,7 @@ Deno.serve(async req=>{
   const input=JSON.parse(body)
   const ip=(req.headers.get('x-forwarded-for')||'').split(',')[0].trim()
   check(await internal('/rest/v1/rpc/hz_throttle','POST',{bucket:'api:'+await hash(ip+new Date().toISOString().slice(0,10)),seconds:60,ceiling:140}),'Too many requests. Retry in one minute.',429)
+  if(input.action==='worker')return respond(await worker(input.ticket))
   if(input.jsonrpc==='2.0')return respond(await gateway(input))
   if(input.action==='follow')return respond(await follow(input))
   if(input.action==='holders')return respond(await holders(input.wallet))

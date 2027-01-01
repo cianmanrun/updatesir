@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),esbuild=require('esbuild');
 const {Keypair}=require('@solana/web3.js'),{PUMP_SDK}=require('@pump-fun/pump-sdk');
@@ -13,11 +13,23 @@ const body=fs.readFileSync('supabase/functions/hostzero-v1/index.ts','utf8').rep
 const js=esbuild.transformSync(body,{loader:'ts',format:'cjs'}).code;
 let handler;
 const env={get:key=>key==='SUPABASE_URL'?base:undefined};
-let tx,store=[],files=new Map();
+let tx,store=[],files=new Map(),task={},observation,ticket;
 async function transport(url,options={}){
  const data=options.body&&typeof options.body==='string'?JSON.parse(options.body):null;
  if(url.startsWith(base+'/storage/v1/object/public/'))return http(files.get(url.replace('/public/','/')));
  if(url.startsWith(base+'/storage/')){files.set(url,data||options.body);return http({ok:true})}
+ if(url.includes('hz_take')){
+  if(!ticket||data.ticket!==ticket)return new Response('expired',{status:403})
+  ticket=null;return http([{delivery:sig(3)}])
+ }
+ if(url.includes('hz_tasks')){if(data)task={...task,...data};return http([task])}
+ if(url.includes('hz_followup'))return http(observation?[observation]:[])
+ if(url.includes('hz_follow_write')){
+  observation={balance:data.observed_balance,observed_at:new Date().toISOString(),purchase:data.purchase_id,bought_at:data.tx_time}
+  return http(null)
+ }
+ if(data?.method==='getTokenAccountsByOwner')return http({result:{context:{slot:99},value:[{account:{data:{parsed:{info:{tokenAmount:{amount:'9'}}}}}}]}})
+ if(data?.method==='getSignaturesForAddress')return http({result:[{slot:5,signature:sig(5)}]})
  if(url.includes('hz_throttle'))return http(true);
  if(url.includes('hz_receipts')){
   if(data){store.push(data);return http([data])}
@@ -69,3 +81,21 @@ test('wallet proof, metadata integrity and Pump SDK create v2 receipt',async()=>
 test('arbitrary broadcasts are not an RPC gateway operation',async()=>{
  assert.equal((await call({method:'sendTransaction',jsonrpc:'2.0',params:[]})).status,400)
 });
+
+test('worker checks a verified purchase and a consumed ticket cannot run twice',async()=>{
+ assert.equal((await call({action:'worker',ticket:'invalid'})).status,403)
+ const first=store.find(r=>r.kind==='delivery')
+ first.metadata.destination=Keypair.generate().publicKey.toBase58()
+ const buy={programId:'6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P',accounts:[wallet,mint],data:bs58.encode(Buffer.from('66063d1201daebea','hex'))}
+ const balance=amount=>({owner:wallet,mint,uiTokenAmount:{amount}})
+ receipt(5,wallet,[],{fee:5000,preBalances:[100000],postBalances:[50000],preTokenBalances:[balance('6')],postTokenBalances:[balance('9')]})
+ assert.equal((await call({action:'follow',delivery:sig(3),purchase:sig(5)})).status,400)
+ tx.transaction.message.instructions=[buy]
+ ticket=crypto.randomUUID()
+ const req={action:'worker',ticket}
+ assert.deepEqual(await (await call(req)).json(),{checked:1,failed:0})
+ assert.equal(observation.purchase,sig(5))
+ assert.equal(task.checkpoint,sig(5))
+ assert.ok(task.scanned_at)
+ assert.notEqual((await call(req)).status,200)
+})

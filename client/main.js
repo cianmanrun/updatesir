@@ -1,6 +1,6 @@
-﻿import {TransactionMessage,VersionedTransaction,PublicKey,Keypair,Transaction,TransactionInstruction,Connection,ComputeBudgetProgram} from '@solana/web3.js'
-import {getAssociatedTokenAddressSync as ata,TOKEN_PROGRAM_ID,createAssociatedTokenAccountIdempotentInstruction as createATA,createTransferCheckedInstruction as transfer,NATIVE_MINT} from '@solana/spl-token'
-import {PUMP_SDK,OnlinePumpSdk,getBuyTokenAmountFromSolAmount} from '@pump-fun/pump-sdk'
+import {TransactionMessage,VersionedTransaction,PublicKey,Keypair,Transaction,TransactionInstruction,Connection,ComputeBudgetProgram} from '@solana/web3.js'
+import {unpackAccount,ASSOCIATED_TOKEN_PROGRAM_ID,getAssociatedTokenAddressSync as ata,TOKEN_PROGRAM_ID,createAssociatedTokenAccountIdempotentInstruction as createATA,createTransferCheckedInstruction as transfer,NATIVE_MINT} from '@solana/spl-token'
+import {creatorVaultPda,ammCreatorVaultPda,PUMP_PROGRAM_ID,PUMP_AMM_PROGRAM_ID,PUMP_SDK,OnlinePumpSdk,getBuyTokenAmountFromSolAmount} from '@pump-fun/pump-sdk'
 import BN from 'bn.js'
 import bs58 from 'bs58'
 import {getWallets} from '@wallet-standard/app'
@@ -90,6 +90,51 @@ export async function pack(tx,kp,blockhash,user){
  ensure(bytes.length<=1232,'Transaction too large. Shorten the name or choose no initial buy.')
  return {bytes,message}
 }
+export async function vaults(wallet){
+ const user=new PublicKey(wallet),pump=creatorVaultPda(user),amm=ammCreatorVaultPda(user)
+ ensure(PublicKey.isOnCurve(user.toBytes()),'Select a wallet signer. Program-derived authorities require a separate claim process.')
+ const addresses=[pump,ata(NATIVE_MINT,amm,true),ata(USDC,pump,true),ata(USDC,amm,true),ata(NATIVE_MINT,user)]
+ const {context,value}=await conn.getMultipleAccountsInfoAndContext(addresses,{commitment:'finalized'})
+ const tokens=(i,owner,mint)=>{
+  if(!value[i])return 0n
+  const info=unpackAccount(addresses[i],value[i],TOKEN_PROGRAM_ID)
+  ensure(info.owner.equals(owner)&&info.mint.equals(mint),'Unexpected creator token account.')
+  return info.amount
+ }
+ const rent=value[0]?await conn.getMinimumBalanceForRentExemption(value[0].data.length):0
+ ensure(!value[0]||value[0].owner.equals(PUMP_PROGRAM_ID)||value[0].owner.equals(PublicKey.default),'Unexpected vault program.')
+ return {wallet,slot:context.slot,hasWrappedAccount:!!value[4],addresses:addresses.slice(0,4).map(x=>x.toBase58()),
+  SOL:[BigInt(Math.max(0,(value[0]?.lamports||0)-rent)),tokens(1,amm,NATIVE_MINT)],
+  USDC:[tokens(2,pump,USDC),tokens(3,amm,USDC)]}
+}
+export async function claimInstructions(user,currency,balances){
+ const online=new OnlinePumpSdk(conn)
+ const [curve,swap]=balances[currency]
+ ensure(curve+swap>0n,'No claimable balance for this currency.')
+ const ops=currency==='SOL'?await online.collectCoinCreatorFeeInstructions(user):await online.collectCoinCreatorFeeV2Instructions(user,USDC,TOKEN_PROGRAM_ID)
+ const instructions=ops.filter(i=>{
+  if(i.programId.equals(PUMP_PROGRAM_ID))return curve>0n
+  if(i.programId.equals(PUMP_AMM_PROGRAM_ID))return swap>0n
+  if(i.programId.equals(TOKEN_PROGRAM_ID)){
+   ensure(i.data[0]===9&&i.keys[0].pubkey.equals(ata(NATIVE_MINT,user))&&i.keys[1].pubkey.equals(user),'Unexpected token operation.')
+   return currency==='SOL'&&swap>0n&&!balances.hasWrappedAccount
+  }
+  if(currency==='SOL'&&swap===0n)return false
+  ensure(i.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID)&&i.keys[2].pubkey.equals(user),'Unexpected fee destination.')
+  return currency!=='SOL'||swap>0n
+ })
+ for(const id of [PUMP_PROGRAM_ID,PUMP_AMM_PROGRAM_ID]){
+  const expected=id.equals(PUMP_PROGRAM_ID)?curve:swap
+  if(expected>0n)ensure(instructions.some(i=>i.programId.equals(id)&&i.keys.some(k=>k.pubkey.equals(user))),'Incomplete creator claim.')
+ }
+ return instructions
+}
+export async function claimStatus(signature){
+ const status=(await conn.getSignatureStatuses([signature],{searchTransactionHistory:true})).value[0]
+ if(status?.err)throw Error('Transaction failed. Inspect the receipt before retrying.')
+ if(status?.confirmationStatus!=='finalized'){const e=Error('Waiting for finality.');e.status=202;throw e}
+ return status.slot
+}
 export async function prepare(kind,data,status){
  const wallet=address();validSession(wallet)
  const user=new PublicKey(wallet)
@@ -106,6 +151,12 @@ export async function prepare(kind,data,status){
   const instructions=await launchInstructions(data,user,kp.publicKey,uri)
   if(instructions.length===1)tx.add(ComputeBudgetProgram.setComputeUnitLimit({units:400000}))
   tx.add(...instructions)
+ }else if(kind==='claim'){
+  ensure(wallet===data.destination&&['SOL','USDC'].includes(data.currency),'Reconnect the selected creator wallet.')
+  const balances=await vaults(wallet)
+  ensure(String(balances[data.currency][0]+balances[data.currency][1])===data.baseUnits,'The vault balance changed. Refresh and review again.')
+  tx.add(...await claimInstructions(user,data.currency,balances))
+  proof={kind,currency:data.currency,wallet}
  }else if(kind==='campaign'){
   proof.mint=data.name;await api({action:'mint',mint:data.name})
   proof.plan=data;tx.add(message('campaign:'+data.name+':'+await digest(data)))
@@ -114,6 +165,11 @@ export async function prepare(kind,data,status){
   proof.parent=data.parent;tx.add(message('join:'+data.campaign+':'+data.parent))
  }else if(kind==='delivery'){
   ensure(wallet===data.root,'Connect the campaign root to deliver tokens.')
+  const statusUrl=cfg.endpoint+'/rest/v1/hz_receipts?campaign=eq.'+data.campaign+'&or=(and(kind.eq.join,signer.eq.'+data.recipient+'),and(kind.eq.delivery,recipient.eq.'+data.recipient+'))&select=kind,signer,recipient,mint'
+  const result=await fetch(statusUrl,{headers,cache:'no-store',signal:AbortSignal.timeout(10000)})
+  ensure(result.ok,'Cannot verify the selected recipient.')
+  const records=await result.json()
+  ensure(records.length===1&&records[0].kind==='join'&&records[0].signer===data.recipient&&records[0].mint===data.mint,'This recipient must be enrolled and not previously paid.')
   const {program,decimals}=await api({action:'mint',mint:data.mint})
   const recipient=new PublicKey(data.recipient),mint=new PublicKey(data.mint),token=new PublicKey(program)
   const source=ata(mint,user,false,token),dest=ata(mint,recipient,false,token)
@@ -137,4 +193,5 @@ export async function prepare(kind,data,status){
   return {...proof,signature:bs58.encode(result.signature)}
  }}
 }
+
 
