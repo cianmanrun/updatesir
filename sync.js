@@ -1,6 +1,6 @@
 'use strict';
 // Read-only public projection. Incoming notifications invalidate the REST response.
-function followHostZero(settings,apply,receive,channel='official'){
+function followHostZero(settings,apply,receive,channel='official',receipts=()=>{}){
  const {endpoint,reader}=settings;
  if(!endpoint||!reader)return;
  const config='hostzero_public_v1',ledger='hostzero_data_v1';
@@ -41,7 +41,7 @@ function followHostZero(settings,apply,receive,channel='official'){
   const ws=socket=new WebSocket(endpoint.replace('https:','wss:')+'/realtime/v1/websocket?apikey='+encodeURIComponent(reader)+'&vsn=1.0.0');
   const send=(event,payload,t=topic)=>{const ref=String(++seq);ws.send(JSON.stringify({topic:t,event,payload,ref}));return ref};
   ws.onopen=()=>{
-   joined=send('phx_join',{config:{broadcast:{self:false},presence:{key:''},postgres_changes:[config,ledger].map(table=>({event:'*',schema:'public',table,filter:'channel=eq.'+channel}))}});
+   joined=send('phx_join',{config:{broadcast:{self:false},presence:{key:''},postgres_changes:[config,ledger].map(table=>({event:'*',schema:'public',table,filter:'channel=eq.'+channel})).concat([{event:'INSERT',schema:'public',table:'hz_receipts'}])}});
    beat=setInterval(()=>{if(ws.readyState===1)send('heartbeat',{},'phoenix')},24000)
   };
   ws.onmessage=({data})=>{
@@ -51,7 +51,7 @@ function followHostZero(settings,apply,receive,channel='official'){
    if(msg.event==='system'&&msg.payload.status==='error'){ready=false;refresh()}
    if(msg.event==='phx_error'||msg.event==='phx_close')ws.close();
    if(msg.event==='postgres_changes'){
-    if(msg.payload.data.table===config)refresh();else history()
+    if(msg.payload.data.table===config)refresh();else if(msg.payload.data.table===ledger)history();else receipts()
    }
   };
   ws.onclose=()=>{if(socket!==ws)return;clearInterval(beat);socket=null;ready=false;refresh();if(active&&!document.hidden)retry=setTimeout(connect,8000)}
