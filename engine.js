@@ -6,7 +6,7 @@ const HZ=(()=>{
  const isSol='So11111111111111111111111111111111111111112';
  let retryAt=0;
  const pub=async path=>{
-  const cache=await globalThis.caches?.open('hostzero-official-v2').catch(()=>null);
+  const cache=await globalThis.caches?.open('hostzero-official-v3').catch(()=>null);
   const key=base+path;
   const hit=await cache?.match(key).catch(()=>null);
   if(hit&&Date.now()-Number(hit.headers.get('x-read'))<(path.endsWith('/trades')?28500:135000))return hit.json();
@@ -15,7 +15,7 @@ const HZ=(()=>{
   if(r.status===429)retryAt=Date.now()+Math.max(60000,(Number(r.headers.get('retry-after'))||0)*1000);
   if(!r.ok)throw Error('Market feed HTTP '+r.status);
   const data=await r.json();
-  if(cache){
+  if(cache&&data?.data?.length){
    await cache.put(key,new Response(JSON.stringify(data),{headers:{'x-read':String(Date.now())}})).catch(()=>{});
    cache.keys().then(keys=>Promise.all(keys.slice(0,-18).map(k=>cache.delete(k)))).catch(()=>{});
   }
@@ -91,7 +91,16 @@ const HZ=(()=>{
   }
   return {wallets:[...wallets.values()],buys,sells}
  }
- return {mint,sig,pub,official,dashboard,infections,parse,candles,budget,rollup};
+ // Time axes use real UTC intervals. Gaps carry no fabricated prices or volumes.
+ function windowed(points,period,count,now){
+  const last=points.at(-1)?.t??Math.floor(now/period)*period;
+  const byTime=new Map(points.map(p=>[p.t,p]));
+  return Array.from({length:count},(_,i)=>{
+   const t=last-(count-1-i)*period;
+   return byTime.get(t)||{t}
+  })
+ }
+ return {mint,sig,pub,official,dashboard,infections,parse,candles,budget,rollup,windowed};
 })();
 if(typeof module!=='undefined')module.exports=HZ;
 
