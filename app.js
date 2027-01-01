@@ -195,7 +195,7 @@ function header(){
  const rows=all(),stats=rows.length?metrics(rows):[];
  const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
  const right=[['trades','trades'],['web','web'],['archive','archive'],['training','training']];
- const nav=[['','terminal'],['infections','infections'],['holders','holders'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
+ const nav=[['','terminal'],['infections','infections'],['holders','holders'],['rewards','rewards'],['launch','launchpad'],['ads','campaigns'],['how','how it works'],['docs','docs'],['self','self-portrait']];
  const sec=({c:'ads',w:'infections',pad:'launch',terms:'docs',privacy:'docs'})[view];
  const section=typeof sec==='string'?sec:(nav.find(x=>x[0]===view)?.[0]||'');
  const group=({infections:[['infections','all infections'],['archive','event archive'],['training','results'],['web','wallet map']],launch:[['launch','+ launch a coin'],['pad','all coins'],['launch/drafts','my drafts']],ads:[['ads','+ run a campaign'],['ads/all','all campaigns'],['ads/drafts','my plans']],docs:[['docs','docs'],['terms','terms'],['privacy','privacy']],holders:[['holders','holders'],['holders/chart','growth'],['holders/lookup','wallet lookup']]})[section];
@@ -394,7 +394,7 @@ function home(){
  const hits=infectionRows(),count=k=>hits.filter(r=>r.outcome===k).length;
  page.innerHTML=`<div class="home terminal">
  <header><div><div class="big inf1">${link('infections',num(hits.length)+' wallets infected','headline')} with HostZero</div>
- <div class="inf2 d">creator rewards: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch · <b>${count('bought')}</b> bought more</div>
+ <div class="inf2 d">${link('rewards','creator rewards')}: <b>${esc(d.rewardsSol??'—')} SOL</b> since launch · <b>${count('bought')}</b> bought more</div>
  <p class="d">One wallet. How far can it spread? Follow each delivery, purchase and invitation. ${link('how','how it works')}</p></div>
  <div class="price"><span>avg. delivery fee　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>joined wallets　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
@@ -497,7 +497,7 @@ function training(){
  <p>Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
  ${table(['pool','buyers','repeat','share','buy SOL','sell SOL','net SOL'],report)}
  <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
- <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','bought again'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${banner()}</div>`
+ <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${banner()}</div>`
 }
 
 function drafts(type){
@@ -514,7 +514,7 @@ function chain(){
  if(window.HostChain)return Promise.resolve(window.HostChain);
  if(loading)return loading;
  loading=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='chain.js?v=hz9';
+  const script=document.createElement('script');script.src='chain.js?v=hz10';
   script.onload=()=>window.HostChain?resolve(window.HostChain):reject(Error('Wallet module unavailable.'));
   script.onerror=()=>{loading=null;reject(Error('Unable to load wallet tools. Retry.'))};
   document.head.append(script)
@@ -524,7 +524,7 @@ function chain(){
 function session(){
  who=window.HostChain?.address()||'';
  $('#wallet').textContent=who?short(who)+' / disconnect':'connect wallet';
- if(view==='c')render()
+ if(['c','rewards'].includes(view))render()
 }
 window.addEventListener('hzwallet',session);
 function popup(){
@@ -565,6 +565,11 @@ async function finalize(proof,body,msg){
  for(let i=0;i<16;i++){
   msg.textContent='Waiting for finality. Do not submit a second transaction.';
   try{
+   if(proof.kind==='claim'){
+    const slot=await sdk.claimStatus(proof.signature);remember(proof,false);
+    msg.textContent='Claim finalized at slot '+num(slot)+'. Inspect the receipt for the exact amount.';
+    if(view==='rewards')render();return
+   }
    const r=await sdk.api({action:'record',...proof});remember(proof,false);
    msg.textContent='Finalized and recorded.';
    body.innerHTML+=`<p>${link('c/'+r.campaign,'open campaign')} · ${ext('https://solscan.io/token/'+r.mint,'token')}</p>`;
@@ -588,7 +593,7 @@ function pending(){
 function review(key,row){
  const kind=key==='ads'?'campaign':key;
  const [box,body,msg]=popup();
- const notes={launch:'The metadata approval publishes your artwork and description. A separate transaction creates the Pump coin and executes the initial buy. The creator keeps fee rights. Network fees and account rent are extra.',campaign:'Your plan becomes public. This signed memo registers the campaign. Your SOL budget remains in your wallet. Approve each delivery separately.',join:'Accept this invitation on Solana. Your address and inviter will be public. You pay a network fee. No token approval is requested.',delivery:'Send the selected tokens to the enrolled recipient. Creating their token account may require additional SOL.'};
+ const notes={claim:'Collect direct creator fees to your connected wallet. This amount may include other mints. Check network fees and possible account rent before signing.',launch:'The metadata approval publishes your artwork and description. A separate transaction creates the Pump coin and executes the initial buy. The creator keeps fee rights. Network fees and account rent are extra.',campaign:'Your plan becomes public. This signed memo registers the campaign. Your SOL budget remains in your wallet. Approve each delivery separately.',join:'Accept this invitation on Solana. Your address and inviter will be public. You pay a network fee. No token approval is requested.',delivery:'Send the selected tokens to the enrolled recipient. Creating their token account may require additional SOL.'};
  body.innerHTML=`<h2>${kind}</h2>${table([],Object.entries(row).filter(([k])=>k!=='image').map(([k,v])=>[esc(k),esc(v)||'—']))}
  <p>${notes[kind]}</p><div class="actions"><button data-download>export JSON</button><button class="act" data-send></button></div>`;
  body.querySelector('[data-download]').onclick=()=>download('HostZero-'+kind,row);
@@ -597,6 +602,7 @@ function review(key,row){
  label();
  go.onclick=async()=>{
   if(!who){picker(label);return}
+  if(kind==='delivery'&&queued().some(p=>p.campaign===row.campaign&&p.recipient===row.recipient)){msg.textContent='A delivery is pending. Check its receipt first.';return}
   go.disabled=true;
   try{
    const sdk=await chain();
@@ -656,7 +662,7 @@ function merged(){
   const row={...r.metadata,project:'HostZero',signature:r.signature,mint:r.mint,root:r.signer,hosts:members.length,depth:Math.max(0,...members.map(x=>x.generation)),status:'confirmed',local:true};
   if(r.kind==='launch')launches.push(row);
   campaigns.push(row);
-  outcomes.push({name:row.name,delivered:sent.length,repeat:r.mint===official?sent.filter(x=>allEvents.some(y=>y.signature===x.signature&&y.purchaseSignature)).length:'—'})
+  outcomes.push({name:row.name,delivered:sent.length,repeat:sent.filter(x=>x.hz_followup?.purchase).length})
  }
  const metrics={...base.metrics};
  if(official&&book.some(r=>r.mint===official)){
@@ -688,6 +694,80 @@ function refreshViews(){
   if(!page.querySelector('input:focus,select:focus'))render();
  }else update()
 }
+function decimals(raw,n){
+ const str=BigInt(raw).toString().padStart(n+1,'0');
+ return n?(str.slice(0,-n)+'.'+str.slice(-n)).replace(/\.?0+$/,''):str
+}
+function rewards(){
+ const wallet=who;
+ page.innerHTML=`<div class="arch"><div class="big">Creator <em>rewards</em></div>
+ <p>Check the direct Pump and PumpSwap vaults for your connected wallet. Fees from several mints can share a vault.</p>
+ <div class="actions">${wallet?addr(wallet)+' <button id="check-vaults">refresh balances</button>':'<button class="act" id="reward-connect">connect wallet</button>'} ${link('ads/all','campaigns')} · ${link('docs/money','accounting')}</div>
+ <div id="vault-state" role="status"></div><div id="vault-table"></div>
+ <div class="research"><section><h2>01 / Check</h2>Balances are in SOL and USDC. Rent is excluded from the SOL vault. Shared fee configurations and unswept curve amounts are outside these totals.</section>
+ <section><h2>02 / Collect</h2>Check costs and confirm in your wallet. The destination is your own account. Existing wrapped SOL accounts stay open. You may receive wrapped SOL for the PumpSwap portion.</section>
+ <section><h2>03 / Distribute</h2>Open a campaign you started, review the suggested recipients and send tokens from your own balance. Collecting does not authorize spending.</section></div></div>`;
+ if(!wallet){$('#reward-connect').onclick=()=>picker();return}
+ const msg=$('#vault-state'),grid=$('#vault-table'),btn=$('#check-vaults');
+ async function check(){
+  if(document.hidden||!msg.isConnected||wallet!==who||btn.disabled)return;
+  btn.disabled=true;msg.textContent='Reading mainnet vaults…';
+  try{
+   const sdk=await chain(),b=await sdk.vaults(wallet);
+   if(!msg.isConnected||who!==wallet)return;
+   const labels=['SOL','USDC'];
+   msg.textContent='Finalized slot '+num(b.slot)+' · '+stamp(Date.now())+' UTC';
+   grid.innerHTML=table(['asset','Pump','PumpSwap','available','action'],labels.map((k,i)=>{
+    const [p,a]=b[k],unit=i?6:9;
+    return [k,ext('https://solscan.io/account/'+b.addresses[2*i],decimals(p,unit)),ext('https://solscan.io/account/'+b.addresses[2*i+1],decimals(a,unit)),decimals(p+a,unit),p+a>0n?`<button data-claim="${k}">review claim</button>`:'no balance']
+   }));
+   $$('[data-claim]').forEach(button=>button.onclick=()=>{
+    const currency=button.dataset.claim,total=b[currency][0]+b[currency][1];
+    review('claim',{currency,amount:decimals(total,currency==='SOL'?9:6),baseUnits:String(total),destination:wallet})
+   })
+  }catch(e){grid.replaceChildren();msg.textContent=failure(e)}
+  finally{btn.disabled=false}
+ }
+ btn.onclick=check;check();
+ const timer=setInterval(check,60000);stop.push(()=>clearInterval(timer))
+}
+async function rankCampaign(root,members,delivered,ranked){
+ const area=$('#ranking'),wallet=who;
+ if(!area||!members.length)return;
+ const waiting=members.filter(m=>!delivered.has(m.signer));
+ if(!waiting.length){area.textContent='All enrolled wallets have received a delivery.';return}
+
+ try{
+  const signal=root.metadata.attribution==='activity signals'||root.metadata.priority==='returning buyers';
+  const q=cfg.endpoint+'/rest/v1/hz_rank?campaign=eq.'+root.signature+'&order=signature.asc';
+  const samples=[];
+  for(let n=0;;n+=500){
+   const res=await fetch(q+'&limit=500&offset='+n,{headers:{apikey:cfg.reader},cache:'no-store',signal:AbortSignal.timeout(9000)});
+   if(!res.ok)throw Error('Screening service unavailable.');
+   const chunk=await res.json();samples.push(...chunk);if(chunk.length<500)break
+  }
+  if(!area.isConnected||who!==wallet)return;
+  const byWallet=new Map(samples.map(x=>[x.signer,x]));
+  const sorted=waiting.filter(x=>byWallet.has(x.signer));
+  const priority=root.metadata.priority;
+  if(signal||priority==='new buyers')sorted.sort((a,b)=>{
+   const x=byWallet.get(a.signer),y=byWallet.get(b.signer);
+   if(priority==='new buyers')return Number(x.has_history)-Number(y.has_history);
+   return (y.score??-1)-(x.score??-1)||Number(y.has_history)-Number(x.has_history)
+  });
+  const trained=samples.some(r=>r.score!=null);
+  const why=signal?'historical purchases and referrals':priority==='new buyers'?'no earlier observed purchase first':ranked?'accepted invitations':'enrollment time';
+  const items=sorted.slice(0,12);
+  area.innerHTML=`<h2>Delivery queue · ${sorted.length} eligible</h2>
+  <p>Ordered by ${why}. ${trained?'Rates use prior 7-day outcomes.':'No reliable rate yet. Ranking uses observed actions only.'} ${link('docs/screening','how scoring works')}</p>
+  ${table(['rank','wallet','evidence','7d sample','estimated buy rate'],items.map((m,i)=>{
+   const x=byWallet.get(m.signer);
+   return [i+1,addr(m.signer),x.has_history?'earlier verified buy':'signed opt-in',num(x.observations),x.score==null?'—':num(x.score*100)+'%']
+  }))}
+  ${wallet===root.signer&&items.length?'<div class="actions"><button id="next-gift" class="act">review next delivery</button></div>':''}`;
+  if($('#next-gift'))$('#next-gift').onclick=()=>page.querySelector('[data-give="'+members.indexOf(items[0])+'"]')?.click()
+ }catch(e){area.textContent=failure(e)}
+}
 function detail(){
  const r=book.find(r=>r.signature===part&&['launch','campaign'].includes(r.kind));
  if(!r){page.innerHTML='<p>'+esc(registryError||(reading?'Loading campaign…':'No campaign loaded for this receipt.'))+' '+link('ads/all','all campaigns')+'</p>';return}
@@ -716,11 +796,12 @@ function detail(){
  ${able||member?'':`<button id="join" class="act">accept invitation</button>`}
  <p>Invitation link · ${member?'your branch':'root'}</p><input readonly id="invite" aria-label="Invitation link" value="${esc(share)}"><button id="copyLink">copy link</button>
  <p>${delivered.length} confirmed deliveries · ${members.length-delivered.length} waiting</p></div></div>
- <h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
+ <section id="ranking" aria-live="polite"></section><h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
  ${table(['wallet','parent','generation','children','joined UTC','delivery'],members.map((x,i)=>{
  const sent=queued.get(x.signer);
- return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+sent.signature,esc(Number(sent.metadata.raw)/10**sent.metadata.decimals)+' tokens'):able?`<button data-give="${i}">deliver</button>`:'pending']
+ return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+sent.signature,decimals(sent.metadata.raw,sent.metadata.decimals)+' tokens'):able?`<button data-give="${i}">deliver</button>`:'pending']
  }))}${members.length?'':'<p>Share an invitation to start a branch.</p>'}</div>`;
+ rankCampaign(r,members,queued,ranked);
  $('#copyLink').onclick=async()=>{try{await navigator.clipboard.writeText(share);$('#copyLink').textContent='copied'}catch{$('#invite').select()}};
  if($('#join'))$('#join').onclick=()=>review('join',{...plan,parent:inviter});
  $$('[data-give]').forEach(b=>b.onclick=()=>{
@@ -907,6 +988,7 @@ function render(){
  else if((view==='launch'||view==='ads')&&part==='drafts')drafts(view);
  else if(view==='ads'&&part==='all')listings(false);
  else if(view==='c')detail();
+ else if(view==='rewards')rewards();
  else if(view==='launch')launch();
  else if(view==='ads')campaign();
  else if(['docs','terms','privacy'].includes(view))docs();
@@ -915,7 +997,7 @@ function render(){
  else if(['archive','holders','pad'].includes(view)){routes[view]();if(view==='holders')holderTools()}
  else if(Object.hasOwn(routes,view))live(routes[view]);
  else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`;
- if(['launch','ads','pad','c'].includes(view))pending()
+ if(['launch','ads','pad','c','rewards'].includes(view))pending()
 }
 applyConfig({mint:cfg.mint,handle:cfg.x});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});

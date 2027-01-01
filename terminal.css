@@ -110,3 +110,24 @@ dialog.review button:disabled{opacity:.55;cursor:wait}
 
 .token-mark{width:26px;height:26px;margin-right:9px;vertical-align:middle;object-fit:cover;border:1px solid #444}
 .big .token-mark{width:48px;height:48px}
+
+@media(min-width:1241px) and (max-width:1560px){
+ #top #secs a{padding-inline:6px;font-size:14px}
+ #top .e{gap:10px}
+}
+@media(min-width:1241px) and (max-width:1360px){
+ #top #by{display:none}
+ #top #secs a{padding-inline:5px}
+}
+@media(max-width:575px){
+ #top #secs{display:grid;grid-template-columns:repeat(3,1fr);gap:1px 0;padding:4px 0}
+ #top #secs a{font-size:12px;padding:2px 3px;line-height:19px;text-align:center;margin:0;border:1px solid transparent}
+ #top #secs a.on{border-color:#444}
+ #top .e{padding-bottom:6px}
+}
+#vault-state{padding-block:10px;color:#aaa}
+#vault-table .scroll{border-block:1px solid #333}
+#vault-table th,#vault-table td{padding-block:10px}
+#ranking{margin-block:18px}
+#ranking .scroll{max-height:330px}
+
