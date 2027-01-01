@@ -32,7 +32,7 @@ const guide={
  ],
  privacy:[
  ['short','overview','The public scanner does not require registration. It reads market and wallet activity using public data.'],
- ['read','public data','The browser requests pool metadata and swap history from GeckoTerminal. Token artwork is served by its asset host. Search and filtering run in the browser.'],
+ ['read','public data','The browser requests pool metadata and swap history from GeckoTerminal. If the pool feed fails, DEX Screener supplies public Solana profile and pool totals. Artwork is served by the providers’ asset hosts. Search and filtering run in the browser.'],
  ['give','forms','Drafts may include a mint, audience, artwork and links. A submission sends the reviewed fields to the configured service only when you explicitly submit. Keep secrets out of every field.'],
  ['ip','network requests','The site host and public data providers receive ordinary requests including browser information, IP address and request time. Opening an explorer sends a request to that service.'],
  ['browser','browser storage','Saved plans use hostzero.v1 keys in local storage. Other pages on the same origin may have access. Storage is unencrypted.'],

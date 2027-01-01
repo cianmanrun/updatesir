@@ -1,4 +1,4 @@
-﻿# HostZero
+# HostZero
 
 A Solana terminal for exploring trading activity and preparing token distribution campaigns. The homepage uses public PumpSwap data via GeckoTerminal. Public markets are separate from the HostZero launch registry.
 
@@ -12,7 +12,7 @@ The scanner selects up to seven distinct symbols paired with SOL. The headline c
 
 Timestamps link to Solscan. Candles are calculated from available swaps in 1, 5, 15 or 60 second buckets. Missing periods are omitted. Quotes, FDV, volume, repeat activity, contact estimates and token rewards have different meanings. The guide describes the denominators.
 
-Public API responses can be delayed. The terminal batches requests and caches recent public responses, pauses in hidden tabs and backs off after rate limiting. Snapshot bars show cumulative buys and sells by lookback period if swaps are unavailable. For high traffic use a dedicated market proxy with upstream cache and quota management. Change the endpoint and CSP together.
+Public API responses can be delayed. The terminal batches requests and caches recent public responses, pauses in hidden tabs and backs off after rate limiting. Snapshot bars show cumulative buys and sells by lookback period if swaps are unavailable. If initial pool discovery fails, the app requests SOL pairs from public DEX Screener profiles. It labels the fallback and keeps individual trades separate. For high traffic use a dedicated market proxy with upstream cache and quota management. Change the endpoint and CSP together.
 
 ## HostZero integration
 
