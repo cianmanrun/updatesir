@@ -25,7 +25,7 @@ const HZ=(()=>{
   if(!mint(expected))return null;
   const pools=(data?.data||[]).filter(p=>p.relationships?.base_token?.data?.id==='solana_'+expected&&p.relationships?.quote_token?.data?.id==='solana_'+isSol&&mint(p.attributes?.address));
   const a=pools.sort((a,b)=>(+b.attributes.reserve_in_usd||0)-(+a.attributes.reserve_in_usd||0))[0]?.attributes;
-  return a?{pool:a.address,usdSol:Number(a.quote_token_price_usd),mint:expected,symbol:'HostZero',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd}:null
+  return a?{pool:a.address,usdSol:Number(a.quote_token_price_usd),mint:expected,symbol:'GUEST',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd}:null
  }
  function dashboard(data,expected){
   if(data?.project!=='HostZero'||data.mint!==(expected||null))return null;
@@ -122,7 +122,7 @@ const HZ=(()=>{
   if(!mint(expected)||!Array.isArray(pairs))return null;
   const p=pairs.filter(r=>r?.chainId==='solana'&&['pumpswap','pumpfun'].includes(r.dexId)&&r.baseToken?.address===expected&&r.quoteToken?.address===isSol&&mint(r.pairAddress)&&+r.priceNative>0&&+r.priceUsd>0&&Number.isFinite(r.priceUsd/r.priceNative))
     .sort((a,b)=>(+b.liquidity?.usd||0)-(+a.liquidity?.usd||0))[0];
-  return p?{pool:p.pairAddress,mint:expected,price:+p.priceUsd,usdSol:p.priceUsd/p.priceNative,symbol:'HostZero',cap:+p.marketCap||0,fdv:+p.fdv||0}:null
+  return p?{pool:p.pairAddress,mint:expected,price:+p.priceUsd,usdSol:p.priceUsd/p.priceNative,symbol:'GUEST',cap:+p.marketCap||0,fdv:+p.fdv||0}:null
  }
  async function findMarket(expected){
   if(!mint(expected))return null;

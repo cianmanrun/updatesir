@@ -8,7 +8,7 @@ function followHostZero(settings,apply,receive,channel='official',receipts=()=>{
  let configPending=false,again=false,dataId=0;
  const read=async table=>{
   const r=await fetch(endpoint+'/rest/v1/'+table+'?channel=eq.'+channel+'&select=*',{headers:{apikey:reader},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5500)});
-  if(!r.ok)throw Error('HostZero HTTP '+r.status);
+  if(!r.ok)throw Error('GUEST HTTP '+r.status);
   return (await r.json())[0]||null
  };
  async function history(){

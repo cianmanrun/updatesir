@@ -1,4 +1,6 @@
-# HostZero
+# GUEST
+
+Official ticker: **$GUEST**. The public name and artwork are independent of the mint, configured through the existing live channel. The v1 database identifiers, wallet message prefixes, and transaction memo formats retain the HostZero namespace for verification compatibility. G.0–G.7 are display aliases for the underlying HZ.0–HZ.7 IDs.
 
 A Solana terminal for exploring trading activity and launching Pump coins and running opt-in distribution campaigns. Only the configured mint can supply the main chart. External markets have a separate read-only observer board. The project registry remains separate.
 
@@ -12,7 +14,7 @@ The terminal requests no market data until an official mint or an explicitly lab
 
 Seven five-second plots show different metrics of this one asset. Panel readings use the last observed five-second window. Navigation totals span the observed fills. Each trade time links to Solscan.
 
-## HostZero integration
+## GUEST integration
 
 Set `window.HOSTZERO` in config.js. Keep unannounced values empty. `mint` is the public Solana mint, `x` the handle without @, and `api` an optional HTTPS base URL without a trailing slash. Permit the exact API origin in index.html connect-src and allow the Pages origin on the server. Never put credentials in the client.
 
@@ -58,7 +60,7 @@ For the live read model, have a trusted indexer upsert the dashboard object abov
 
 ## Reference review
 
-| Surface | HostZero behavior |
+| Surface | GUEST behavior |
 | --- | --- |
 | Terminal and chart | The terminal opens on the price and volume chart. Switch to paths to inspect accepted invitations. See deliveries and trades in separate feeds. Only the official mint populates market views. |
 | Agent windows | HZ.0 coordinates the record view. HZ.1 through HZ.7 inspect seven signals from one market. Decisions, deliveries and outcomes remain separate. |
@@ -75,7 +77,7 @@ No external launch registry, historical agent logs or other tokens are carried o
 
 ## Operations and attribution
 
-- The HostZero delivery job runs once per minute using pg_cron. It calls the Edge Function only for due work, via pg_net and a single-use, expiring ticket. Each invocation leases up to three deliveries, checks finalized balances and scans up to four destination-account signatures per record. A cursor preserves gaps across pages. Failed leases retry. Older records refresh less often. The worker never signs or broadcasts. If moving projects, change the private function URL inside worker.sql before deployment.
+- The GUEST delivery job runs once per minute using pg_cron. It calls the Edge Function only for due work, via pg_net and a single-use, expiring ticket. Each invocation leases up to three deliveries, checks finalized balances and scans up to four destination-account signatures per record. A cursor preserves gaps across pages. Failed leases retry. Older records refresh less often. The worker never signs or broadcasts. If moving projects, change the private function URL inside worker.sql before deployment.
 - Inspect cron.job_run_details for hostzero-delivery-observer-v1 and the due_at, scanned_at and last_error columns of hz_tasks with operator permissions. Pause the named job before maintenance. A scheduled tick is not proof of a successful observation. Check the follow-up slot and receipt. Browser notifications only reflect changes after publication.
 - hz_rank estimates a recorded seven-day SOL purchase from invitation depth and prior purchase evidence. Its empirical prior uses ten equivalent samples. It abstains below 30 mature observations, below five in a segment, or when the population has only one outcome. A missing observation is not proof that someone never bought. No score is a payment authorization.
 - /#/rewards checks direct creator balances in SOL and USDC with the Pump SDK. Never assign a shared wallet balance to a specific token. The lookup covers direct vaults, not fee-sharing configurations, pending unswept fees or other currencies. Settlement uses the same connected wallet and preserves previously open wrapped SOL accounts. Claims are checked via signature status, not posted as per-token earnings. The authenticated application does not store wallet private keys.

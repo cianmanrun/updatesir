@@ -1,7 +1,7 @@
 {
-  "name": "hostzero",
+  "name": "guest",
   "version": "1.0.0",
-  "description": "A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured HostZero mint can supply terminal data. The project registry remains separate.",
+  "description": "A Solana terminal for exploring trading activity and preparing token distribution campaigns. Only the configured GUEST mint can supply terminal data. The project registry remains separate.",
   "scripts": {
     "test": "node --test test.cjs ops.test.cjs operator.test.cjs watch.test.cjs selection.test.cjs",
     "build": "node build.cjs"

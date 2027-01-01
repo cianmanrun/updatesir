@@ -66,7 +66,7 @@ test('mainnet verifier rejects wrong plans, unconfirmed transfers and zero recip
 test('wallet proof, metadata integrity and Pump SDK create v2 receipt',async()=>{
  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
  const user=bs58.encode(publicKey.export({type:'spki',format:'der'}).subarray(-32));
- const image='data:image/png;base64,'+fs.readFileSync('hostzero.png').toString('base64');
+ const image='data:image/png;base64,'+fs.readFileSync('guest.png').toString('base64');
  const data={name:'Sample',symbol:'QA',image,distribution:80};
  const stamp=Date.now(),message='HostZero | publish public token metadata\nWallet: '+user+'\nName: Sample (QA)\nSHA256: '+hash(data)+'\nTime: '+stamp;
  const input={action:'upload',wallet:user,data,stamp,proof:bs58.encode(sign(null,Buffer.from(message),privateKey))};

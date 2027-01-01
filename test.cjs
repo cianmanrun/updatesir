@@ -34,7 +34,7 @@ test('document links, unconfigured contract and local assets',()=>{
  assert.ok(markup.includes('X: <b>TBA')&&markup.includes('CA: <b>TBA'));
 });
 
-test('only accept exact HostZero mint paired with SOL, even when an unrelated pool is larger',()=>{
+test('only accept exact GUEST mint paired with SOL, even when an unrelated pool is larger',()=>{
  const mint='A'.repeat(44),foreign='B'.repeat(44),sol='So11111111111111111111111111111111111111112';
  const make=(a,q,r)=>({relationships:{base_token:{data:{id:'solana_'+a}},quote_token:{data:{id:'solana_'+q}}},attributes:{address:a,reserve_in_usd:r}});
  const bad={data:[make(foreign,sol,50000),make(mint,foreign,20000)]};
@@ -42,7 +42,7 @@ test('only accept exact HostZero mint paired with SOL, even when an unrelated po
  const feed={data:[...bad.data,make(mint,sol,2)]};
  assert.equal(H.official(feed,''),null);
  assert.equal(H.official(feed,mint).pool,mint);
- assert.equal(H.official(feed,mint).symbol,'HostZero');
+ assert.equal(H.official(feed,mint).symbol,'GUEST');
 });
 test('reject records from other projects, foreign mints and unsigned listings',()=>{
  const mint='A'.repeat(44),other='B'.repeat(44),signature='C'.repeat(88);
