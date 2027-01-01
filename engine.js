@@ -9,7 +9,7 @@ const HZ=(()=>{
   const cache=await globalThis.caches?.open('hostzero-official-v3').catch(()=>null);
   const key=base+path;
   const hit=await cache?.match(key).catch(()=>null);
-  if(hit&&Date.now()-Number(hit.headers.get('x-read'))<(path.endsWith('/trades')?28500:135000))return hit.json();
+  if(hit&&Date.now()-Number(hit.headers.get('x-read'))<(path.endsWith('/trades')?3500:24000))return hit.json();
   if(Date.now()<retryAt)throw Error('Waiting for rate limit');
   const r=await fetch(base+path,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(12000)});
   if(r.status===429)retryAt=Date.now()+Math.max(60000,(Number(r.headers.get('retry-after'))||0)*1000);
@@ -25,7 +25,7 @@ const HZ=(()=>{
   if(!mint(expected))return null;
   const pools=(data?.data||[]).filter(p=>p.relationships?.base_token?.data?.id==='solana_'+expected&&p.relationships?.quote_token?.data?.id==='solana_'+isSol&&mint(p.attributes?.address));
   const a=pools.sort((a,b)=>(+b.attributes.reserve_in_usd||0)-(+a.attributes.reserve_in_usd||0))[0]?.attributes;
-  return a?{pool:a.address,mint:expected,symbol:'HostZero',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd}:null
+  return a?{pool:a.address,usdSol:Number(a.quote_token_price_usd),mint:expected,symbol:'HostZero',price:+a.base_token_price_usd,cap:+a.market_cap_usd,fdv:+a.fdv_usd}:null
  }
  function dashboard(data,expected){
   if(data?.project!=='HostZero'||data.mint!==(expected||null))return null;
