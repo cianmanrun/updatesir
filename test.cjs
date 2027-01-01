@@ -55,7 +55,7 @@ test('reject records from other projects, foreign mints and unsigned listings',(
 test('no token discovery or secondary feed in the shipped frontend',()=>{
  const js=fs.readFileSync('app.js','utf8');
  assert.doesNotMatch(js,/dexes\/|token-profiles|dexscreener|worldwide trades|public market scan/i);
- assert.match(js,/if\(!HZ.mint\(cfg.mint\)\)return/);
+ assert.match(js,/if\(!HZ.mint\(cfg.market\)\)return/);
 });
 const eventMint='A'.repeat(44);
 const delivered={kind:'delivery',wallet:'B'.repeat(44),mint:eventMint,signature:'C'.repeat(88),time:'2026-09-05T12:00:00Z',finalized:true};

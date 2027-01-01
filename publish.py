@@ -13,6 +13,12 @@ def query(sql):
  if not cli:raise RuntimeError('Sign in to the Supabase CLI to publish.')
  r=subprocess.run([str(cli),'db','query','--remote='+PROJECT,sql,'-o','json','--yes'],check=True,stdout=subprocess.PIPE,encoding='utf8')
  return json.loads(r.stdout)['rows']
+def preview(value):
+ if value and not address(value):raise ValueError('Expected a Solana mint address')
+ literal="'"+value+"'" if value else 'null'
+ rows=query("update public.hostzero_public_v1 set preview_mint="+literal+",revision=revision+1,updated_at=clock_timestamp() where channel='official' and mint is null returning channel,mint,preview_mint,revision,updated_at")
+ if not rows:raise RuntimeError('Live mint set. Refusing to replace it with a preview.')
+ return rows[0]
 def publish(value,channel='official',handle=None):
  if channel not in ['check','official']:raise ValueError('Unknown channel')
  if value and not address(value):raise ValueError('Expected a Solana mint address')
@@ -24,8 +30,12 @@ def publish(value,channel='official',handle=None):
  return query("update public.hostzero_public_v1 set "+','.join(fields)+",revision=revision+1,updated_at=clock_timestamp() where channel='"+channel+"' returning channel,mint,handle,revision,updated_at")[0]
 if __name__=='__main__':
  p=argparse.ArgumentParser()
+ p.add_argument('--preview',help='Display a labeled market test without official activation. Use clear to reset.')
  p.add_argument('--check',action='store_true',help='Use isolated QA channel')
  p.add_argument('--mint',help='Exact official mint, or clear')
  p.add_argument('--x',help='Account handle, or clear')
  a=p.parse_args()
+ if a.preview:
+  if a.check or a.x or a.mint:p.error('Use --preview separately')
+  print(preview('' if a.preview=='clear' else a.preview));raise SystemExit
  print(publish('' if a.mint=='clear' else a.mint,'check' if a.check else 'official','' if a.x=='clear' else a.x))
