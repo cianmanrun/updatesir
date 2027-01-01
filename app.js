@@ -81,7 +81,7 @@ function applyConfig(row){
   notice.innerHTML=`<em>TEST MARKET</em> · ${ext('https://solscan.io/token/'+test,test)} · Real swaps. Official campaign inactive.`
  }else notice?.remove();
  logState.q='';logState.filter='all';logState.page=0;
- cycle++;Object.assign(state,{list:[],record:null,error:'',busy:false,updated:0,index:0});
+ stopTrades();cycle++;Object.assign(state,{list:[],record:null,error:'',busy:false,updated:0,index:0});
  filters.query='';filters.side='all';filters.web=null;filters.multi=false;
  sourceRecord=null;snapshot=null;activation=null;state.record=merged();primary='price';
  if(!['ads','launch'].includes(view)||part==='all')render();
@@ -219,6 +219,22 @@ function header(){
  document.title='HostZero'+(view?' · '+(group?.find(x=>x[0]===key)?.[1]||view.slice(0,20)):'');
 }
 function poolUrl(m){return 'https://www.geckoterminal.com/solana/pools/'+m.pool}
+let socketEnd,streaming=false,paintTimer;
+function stopTrades(){
+ socketEnd?.();socketEnd=null;streaming=false;clearTimeout(paintTimer);paintTimer=0
+}
+function watchTrades(m){
+ if(socketEnd||!m?.usdSol||document.hidden)return;
+ socketEnd=HZStream.watch(m,rows=>{
+  if(focused()!==m)return;
+  m.rows=HZStream.merge(m.rows,rows);
+  if(paintTimer)return;
+  paintTimer=setTimeout(()=>{paintTimer=0;if(focused()===m&&!document.hidden){header();update()}},200)
+ },connected=>{
+  streaming=connected;
+  const tag=$('#market-mode');if(tag)tag.textContent=connected?'live':'sync'
+ })
+}
 async function pull(){
  if(state.busy||document.hidden)return;
  state.busy=true;const token=cycle;
@@ -226,21 +242,23 @@ async function pull(){
   const now=Date.now();
   if(cfg.api)fetch(cfg.api+'/v1/dashboard',{signal:AbortSignal.timeout(8000),cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(d=>{if(token===cycle)receive(d)}).catch(()=>{});
   if(!HZ.mint(cfg.market))return;
-  if(!focused()||now-state.updated>135000){
+  if(!focused()||now-state.updated>30000){
    const data=await HZ.pub('tokens/'+cfg.market+'/pools?include=base_token,quote_token');
    if(token!==cycle)return;
    const match=HZ.official(data,cfg.market);
    if(!match){state.list=[];state.error='Waiting for a verified SOL pool.';return}
    if(cfg.preview)match.symbol='TEST';const previous=focused();
-   state.list=[{...match,rows:previous?.pool===match.pool?previous.rows:[]}];
+   if(previous?.pool===match.pool)Object.assign(previous,match);
+   else{stopTrades();state.list=[{...match,rows:[]}]}
    state.updated=now;
   }
   const m=focused();
+  watchTrades(m);
   const response=await HZ.pub('pools/'+m.pool+'/trades');
   if(token!==cycle)return;
-  m.rows=HZ.parse(response.data,m);state.error='';state.record=merged();observe();
+  m.rows=HZStream.merge(HZ.parse(response.data,m),m.rows.filter(r=>r.stream));state.error='';state.record=merged();observe();
  }catch{if(token===cycle)state.error='HostZero feed delayed. Retrying automatically.'}
- finally{if(token!==cycle)return;state.busy=false;if(HZ.mint(cfg.market)){header();update()}}
+ finally{if(token===cycle){state.busy=false;if(HZ.mint(cfg.market)){header();update()}}}
 }
 function emptyClock(paint,ms){
  let tick=Math.floor(Date.now()/ms);
@@ -323,12 +341,12 @@ function live(draw){
 }
 function charts(m){
  const hits=infectionRows(),fills=m?.rows||[];
- return `<div class="chart"><div class="cap">${icon()}<b>${cfg.preview?'TEST / SOL':'HostZero'}</b>
+ return `<div class="chart"><div class="cap">${icon()}<b>${cfg.preview?'TEST / SOL':'HostZero'}</b> <span id="market-mode" class="d">${streaming?'live':'sync'}</span>
  <span class="tf"><button data-chart="price" class="${primary==='price'?'on':''}">price</button><button data-chart="map" class="${primary==='map'?'on':''}">paths</button></span>
  <span class="tf periods">${periodButtons()}</span><span class="e hide">${m?.price?usd(m.rows[0]?.price||m.price) :'— USD'}</span></div>
  <div class="cv"><canvas id="market" aria-label="HostZero price and infection markers"></canvas><canvas id="spread" aria-label="HostZero transmission paths"></canvas></div></div>
  <div class="feed"><div class="cap"><span class="tf"><button data-log="trades" class="${feedMode==='trades'?'on':''}">trades</button><button data-log="infections" class="${feedMode==='infections'?'on':''}">infections</button></span><span class="e">${link(feedMode,'view all')}</span></div>
- <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills)}${(feedMode==='infections'?!hits.length:!fills.length)?`<div class="book-empty"><span>${feedMode==='infections'?'No confirmed deliveries':'No indexed trades'}</span></div>`:''}</div></div>`
+ <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills.slice(0,40))}${(feedMode==='infections'?!hits.length:!fills.length)?`<div class="book-empty"><span>${feedMode==='infections'?'No confirmed deliveries':'No indexed trades'}</span></div>`:''}</div></div>`
 }
 function mount(m){
  const chart=$('#market'),spread=$('#spread');let end;
@@ -1068,6 +1086,6 @@ window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters
 session();render();followHostZero(cfg,applyConfig,receive,'official',loadBook);
 loadBook();setInterval(()=>{if(!document.hidden)loadBook()},45000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadBook()});
 function poll(){if(cfg.api||HZ.mint(cfg.market))pull()}
-poll();setInterval(poll,17000);document.addEventListener('visibilitychange',poll)
+poll();setInterval(poll,6500);document.addEventListener('visibilitychange',()=>{if(document.hidden)stopTrades();else poll()})
 })();
 
