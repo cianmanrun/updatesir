@@ -57,3 +57,26 @@ test('no token discovery or secondary feed in the shipped frontend',()=>{
  assert.doesNotMatch(js,/dexes\/|token-profiles|dexscreener|worldwide trades|public market scan/i);
  assert.match(js,/if\(!HZ.mint\(cfg.mint\)\)return/);
 });
+const eventMint='A'.repeat(44);
+const delivered={kind:'delivery',wallet:'B'.repeat(44),mint:eventMint,signature:'C'.repeat(88),time:'2026-09-05T12:00:00Z',finalized:true};
+test('first finalized receipt per wallet, only on this mint',()=>{
+ const entries=[{...delivered,time:'2026-09-06T13:00:00Z'},delivered,
+  {...delivered,finalized:false,wallet:'D'.repeat(44)},
+  {...delivered,mint:'E'.repeat(44),wallet:'F'.repeat(44)},
+  {...delivered,wallet:'G'.repeat(44),time:'not a date'}];
+ assert.deepEqual(H.infections(entries,eventMint).map(x=>x.time),[delivered.time]);
+ assert.deepEqual(H.infections(entries,''),[]);
+});
+test('receipt alone does not prove adoption, buying or an invitation',()=>{
+ const status=fields=>H.infections([{...delivered,...fields}],eventMint)[0];
+ assert.equal(status({}).outcome,'unknown');
+ assert.equal(status({balance:0}).outcome,'exited');
+ assert.equal(status({balance:1}).outcome,'holding');
+ const proof={purchaseSignature:'D'.repeat(88),purchaseTime:'2026-09-05T15:00:00Z'};
+ assert.equal(status(proof).outcome,'bought');
+ assert.equal(status({...proof,purchaseTime:delivered.time}).outcome,'unknown');
+ assert.equal(status({...proof,purchaseSignature:delivered.signature}).outcome,'unknown');
+ const accepted={accepted:true,parent:'F'.repeat(44),acceptanceSignature:'E'.repeat(88)};
+ assert.equal(status(accepted).accepted,true);
+ assert.equal(status({...accepted,parent:delivered.wallet}).accepted,false);
+});

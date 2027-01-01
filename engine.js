@@ -36,8 +36,24 @@ const HZ=(()=>{
   const allowed=new Set(campaigns.map(r=>r.mint));
   return {launches,campaigns,metrics:mint(expected)?data.metrics:null,
    outcomes:entries('outcomes',r=>r?.project==='HostZero'&&allowed.has(r.mint)),
+   decisions:entries('decisions',r=>official(r)&&mint(r.wallet)&&/^HZ\.\d+$/.test(r.agent)&&Number.isFinite(Date.parse(r.time))),
    events:entries('events',official),holders:entries('holders',official),
    history:entries('history',official),rewards:entries('rewards',official)}
+ }
+ function infections(events,expected){
+  if(!mint(expected))return [];
+  const map=new Map();
+  for(const e of events){
+   if(e.mint!==expected||!mint(e.wallet)||!sig(e.signature)||!['delivery','infection'].includes(e.kind)||e.finalized!==true)continue;
+   const at=Date.parse(e.time);
+   if(!Number.isFinite(at))continue;
+   const previous=map.get(e.wallet);
+   if(previous&&previous.at<=at)continue;
+   const outcome=sig(e.purchaseSignature)&&e.purchaseSignature!==e.signature&&Date.parse(e.purchaseTime)>at?'bought':
+    Number.isFinite(e.balance)&&e.balance>0?'holding':e.balance===0?'exited':'unknown';
+   map.set(e.wallet,{...e,at,outcome,accepted:e.accepted===true&&mint(e.parent)&&e.parent!==e.wallet&&sig(e.acceptanceSignature)})
+  }
+  return [...map.values()].sort((a,b)=>b.at-a.at)
  }
  function parse(rows,market){
   const seen=new Set(),out=[];
@@ -75,7 +91,7 @@ const HZ=(()=>{
   }
   return {wallets:[...wallets.values()],buys,sells}
  }
- return {mint,sig,pub,official,dashboard,parse,candles,budget,rollup};
+ return {mint,sig,pub,official,dashboard,infections,parse,candles,budget,rollup};
 })();
 if(typeof module!=='undefined')module.exports=HZ;
 

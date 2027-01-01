@@ -1,1 +1,1 @@
-window.HOSTZERO=Object.freeze({mint:'',x:'',api:''});
+window.HOSTZERO=Object.freeze({mint:'',x:'',api:'',endpoint:'https://pogzvrauvophhmeqxhsj.supabase.co',reader:'sb_publishable_3PJfLMJfjvlqd8h5bc1ivg_7Puv5N7W'});
