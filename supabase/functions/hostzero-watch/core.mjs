@@ -15,17 +15,25 @@ export function discover(feed) {
  return markets.sort((a,b)=>b.tx-a.tx);
 }
 export function assign(sources,prev,skip,now){
+ // Reserve all visible mints, including peers outside this batch. A failed peer
+ // refresh must never leave a duplicate on the live board.
  const used=new Set(skip),names=new Set(),picks={};
+ const visible=new Set([...prev.values()].map(x=>x.summary?.mint));
+
  for(let i=1;i<=12;i++){
   const old=prev.get(i)?.summary;
-  if(old?.mint && !used.has(old.mint)&&now-old.start<600000&&now-old.at<360000){picks[i]={...old,...[0,1,2].flatMap(k=>sources[k]?.rows||[]).find(x=>x.pool===old.pool&&x.mint===old.mint)};used.add(old.mint);names.add(old.symbol)}
+  if(old?.mint && !used.has(old.mint)&&now-old.start<90000){picks[i]={...old,...[0,1,2].flatMap(k=>sources[k]?.rows||[]).find(x=>x.pool===old.pool&&x.mint===old.mint)};used.add(old.mint);names.add(old.symbol)}
  }
  const src=[0,1,2].map(i=>sources[i]?.rows||[]);
  for(let i=1;i<=12;i++){
   if(picks[i])continue;
   const k=(i-1)%3, options=[src[k],src[(k+1)%3],src[(k+2)%3]].flat().filter(o=>!used.has(o.mint));
-  const m=options.find(o=>!names.has(o.symbol)&&o.mint!==prev.get(i)?.summary?.mint)||options.find(o=>o.mint!==prev.get(i)?.summary?.mint)||options[0];
+  const prior=prev.get(i),old=prior?.summary;
+  const recent=new Set((prior?.journal||[]).slice(0,4).map(r=>r.mint));
+  const fresh=options.filter(o=>!visible.has(o.mint));
+  const m=fresh.find(o=>!names.has(o.symbol)&&!recent.has(o.mint))||fresh.find(o=>!recent.has(o.mint))||fresh[0];
   if(m){picks[i]={...m,start:now};used.add(m.mint);names.add(m.symbol)}
+  else if(old&&!used.has(old.mint)){picks[i]=old;used.add(old.mint);names.add(old.symbol)}
  }
  return picks;
 }

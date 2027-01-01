@@ -104,7 +104,7 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   return `<section id="obs" class="obs"><div class="obs-heading"><b>Market observers</b><span>Pump markets · external tokens</span><span class="obs-count">${summary()}</span></div>
   <div class="obs-legend"><span><i>◆</i> matches rule</span><span>○ other wallet</span><span>line = sampled price</span><span>footer = scan UTC / latest live swap</span><span>matches / wallets</span>${link('watch','all scans')} ${link('docs/agents','method')}</div>
   <div class="obs-grid">${ids.map(n=>`<a class="obs-tile" data-observe="${n}" href="#/watch/${n}" title="${esc(rule(n))}">${tile(n)}</a>`).join('')}</div>
-  <div class="obs-legend">Each rule reads a different market. A match never triggers a transfer. Only confirmed HostZero deliveries count as infections. ${ext('https://www.geckoterminal.com/','GeckoTerminal')}</div></section>`
+  <div class="obs-legend">External pools rotate in batches. Only signed joins enter the ${link('decisions','delivery queue')}. A match can affect order. Only finalized deliveries count. ${ext('https://www.geckoterminal.com/','GeckoTerminal')}</div></section>`
  }
  const score=a=>a&&a[1]?a[0]+' / '+a[1]+' · '+num(100*a[0]/a[1])+'%':'—';
  function overview(){
@@ -118,17 +118,17 @@ function makeWatch({cfg,esc,num,time,stamp,short,ext,link,addr,table,compact,eve
   ${table(['observer','sample','split UTC','matched','other wallets'],ids.map(n=>{
    const m=get(n),t=m?.test;
    return [link('watch/'+n,id(n)+' '+esc(title(n))),m?asset(m):'—',t?time(t.at):'short sample',score(t?.matched),score(t?.other)]
-  }))}<p>These measurements never authorize transfers. ${link('docs/screening','HostZero delivery selection')}</p></div>`
+  }))}<p>These measurements are separate from the official seven-day results. ${link('docs/screening','HostZero delivery selection')}</p></div>`
  }
  function route(target,n){
   const one=ids.includes(n);pageId=one?n:0;
   localFilter='all';currentPage=0;query='';paused=false;
-  const nav=`<p>${link('','terminal')} · ${link('HZ.0','coordinator')} · ${link('watch','observers')} · ${link('training','results')} · ${link('docs/agents','method')}</p>`;
+  const nav=`<p>${link('','terminal')} · ${link('HZ.0','coordinator')} · ${link('watch','observers')} · ${link('decisions','selection log')} · ${link('training','results')} · ${link('docs/agents','method')}</p>`;
   if(!one){
    target.innerHTML=`<div class="arch observatory">${nav}<div class="big">Market <em>observers</em></div><p>Twelve fixed rules inspect public swaps. A wallet can meet a rule without joining a campaign. These third-party pools are independent of the HostZero launchpad.</p>${overview()}${diagnostics()}</div>`;
   }else{
    target.innerHTML=`<div class="arch observatory">${nav}<div class="big">${id(n)} / <em>${esc(title(n))}</em></div>
-    <p>${esc(rule(n))} Only swaps in the current sample count.</p>
+    <p>${esc(rule(n))} Only swaps in the current sample count. ${link('decisions/'+n,'signed joins for this rule')}</p>
     <div class="actions">${ids.map(i=>link('watch/'+i,id(i),i===n?'obs-selected':'')).join(' ')}</div>
     <div id="watch-detail"></div>
     <div class="actions"><input type="search" id="obs-search" placeholder="Find a wallet or transaction" aria-label="Find wallet or transaction">

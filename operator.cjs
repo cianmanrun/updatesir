@@ -21,6 +21,9 @@ function policy(state,user,mint){
  check(curve.quoteMint.equals(NATIVE_MINT)||curve.quoteMint.equals(PublicKey.default),'SOL pairs only');
  check(config.shareholders.length===1&&config.shareholders[0].address.equals(user)&&config.shareholders[0].shareBps===10000,'Expected 100% of creator fees assigned to HostZero');
 }
+function priorityPath(campaign,mint,limit=100){
+ return 'hz_priority?campaign=eq.'+campaign+'&mint=eq.'+mint+'&select=signer,signature,slot&order=position.asc&limit='+limit
+}
 function required(n,inventory){
  const gap=BigInt(n)*unit-inventory;
  if(gap<=0n||inventory>=unit)return 0n;
@@ -153,7 +156,7 @@ async function run(){
   if(balance<1000000){await report(ctx,'Waiting for fee balance');return 25000}
   const {campaign}=ctx;
   const source=ata(mint,user,false,token);
-  const [account,queue]=await Promise.all([c.getAccountInfo(source),request('hz_rank?campaign=eq.'+campaign+'&select=signer,signature,slot&order=slot.asc,signature.asc&limit=100')]);
+  const [account,queue]=await Promise.all([c.getAccountInfo(source),request(priorityPath(campaign,m))]);
   const inventory=account?spl.unpackAccount(source,account,token).amount:0n;
   last.inventory=inventory.toString();last.queued=Math.min(100,queue.length);
   const fees=await sdk.getMinimumDistributableFee(mint,user,{payer:user});
@@ -204,8 +207,8 @@ async function run(){
     cost=debit+ceiling // conservative upper bound includes the full quoted maximum again
    }else{
     check(inventory-after===unit&&sim.value.accounts[2],'Unexpected delivery amount');
-    const still=await request('hz_rank?campaign=eq.'+campaign+'&signer=eq.'+first);
-    check(still.length===1,'Distribution queue changed')
+    const still=await request(priorityPath(campaign,m,1));
+    check(still.length===1&&still[0].signer===first&&still[0].signature===queue[0].signature,'Distribution queue changed')
    }
    if(!budget(used,balance,earnings,cost)){await report(ctx,'Waiting for available fee budget');return 25000}
   }
@@ -235,7 +238,7 @@ async function run(){
  }
  local({phase:'Paused'});db.close()
 }
-module.exports={transfer,budget,required,policy,openStore,buy,maxBuy,operator};
+module.exports={priorityPath,transfer,budget,required,policy,openStore,buy,maxBuy,operator};
 if(require.main===module){
  fs.writeFileSync(file('status.json'),JSON.stringify({phase:'Initializing',checked:new Date().toISOString()}));
  run().catch(e=>{fs.writeFileSync(file('status.json'),JSON.stringify({phase:'Startup failed',code:e.code||e.name}));process.exitCode=1})

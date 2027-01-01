@@ -27,7 +27,7 @@ Deno.serve(async req=>{
   }
   const official=config[0]?.mint||config[0]?.preview_mint
   let chart:any=null
-  if(official&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(official)&&state.seq%2===0){
+  if(official&&/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(official)&&state.seq%4===0){
    try{
     const sol='So11111111111111111111111111111111111111112'
     const pools=await (await fetch('https://api.dexscreener.com/token-pairs/v1/solana/'+official,{signal:AbortSignal.timeout(2600)})).json()

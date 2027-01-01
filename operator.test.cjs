@@ -91,7 +91,13 @@ test('isolated worker reconciles claim, restock, delivery and duplicate-free fin
   const body=options.body?JSON.parse(options.body):null;
   let result;
   if(url.includes('hz_activation?'))result=[{mint:m.toBase58(),signature:campaign,signer:issuer}];
-  else if(url.includes('hz_rank?'))result=receipts.length?[]:[{signer:wallet,signature:campaign}];
+  else if(url.includes('hz_priority?')){
+   const q=new URL(url).searchParams;
+   assert.equal(q.get('campaign'),'eq.'+campaign);
+   assert.equal(q.get('mint'),'eq.'+m.toBase58());
+   assert.equal(q.get('order'),'position.asc');
+   result=receipts.length?[]:[{signer:wallet,signature:campaign}]
+  }
   else if(url.includes('hz_receipts?'))result=[{}];
   else if(body?.action==='record'){assert.equal(body.recipient,wallet);receipts.push(body);result=body}
   else if(body?.action==='operator')result={saved:true};
@@ -118,3 +124,9 @@ test('isolated worker reconciles claim, restock, delivery and duplicate-free fin
 });
 
 
+
+test('official dispatch and last-second recheck use the same mint-bound order',()=>{
+ const {priorityPath}=require('./operator.cjs');
+ assert.equal(priorityPath('abc','xyz'),'hz_priority?campaign=eq.abc&mint=eq.xyz&select=signer,signature,slot&order=position.asc&limit=100');
+ assert.equal(priorityPath('abc','xyz',1),priorityPath('abc','xyz').replace('limit=100','limit=1'))
+});

@@ -52,3 +52,15 @@ test('empty or late samples cannot manufacture highlights or deliveries',async()
  assert.equal(observe(1,m,[],null,now).summary.line.length,0);
  assert.ok(!('delivery' in result))
 });
+
+test('rotation skips displayed mints even when only one observer gets fresh data',async()=>{
+ const {assign}=await source;
+ const rows=Array.from({length:25},(_,i)=>({mint:String(i),symbol:String(i)}));
+ const prev=new Map(rows.slice(0,12).map((r,i)=>[i+1,{summary:{...r,start:now-91000,at:now-91000}}]));
+ const picks=Object.values(assign({0:{rows}},prev,['12'],now));
+ assert.equal(picks.length,12);
+ assert.ok(picks.every(o=>Number(o.mint)>12));
+ assert.equal(new Set(picks.map(o=>o.mint)).size,12);
+ assert.equal(assign({},prev,[],now)[1].mint,'0');
+ assert.equal(assign({0:{rows}},prev,[],now-2000)[1].mint,'0')
+});

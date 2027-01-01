@@ -109,3 +109,11 @@ Apply watch.sql and chart.sql on the linked Supabase project after the existing 
 The clock runs every 20 seconds with up to two market requests per pass, prioritizing oldest scans. Alternate passes reserve one slot for the configured main market. A 429 pauses the feed for 75 seconds. Samples older than 190 seconds are marked stale. Each window keeps 60 scans. A separate confirmed-log subscription reports recent SOL swaps. Chart history is bounded to 6,000 fills or two hours of data observed during the page session. The shared chart tape contains at most 300 fills. No gap is filled with fake prices.
 
 The twelve rules are deterministic. The chronological comparison partitions each market sample at its middle timestamp. First-half rule matches are compared with first-half nonmatches on subsequent observed buys. These observational rates are not predictions or enrollment signals. The existing mature campaign ranking remains independent. To suspend the observer jobs run SELECT cron.unschedule('hostzero-watch-v1') on the linked project. No changes to the campaign or operator are required.
+
+## Official selection and follow-up
+
+Apply selection.sql after the activation, follow-up and observer migrations. Read-only views hz_priority, hz_decisions and hz_effectiveness share the active mint and campaign boundary. The operator reads the first 100 positions and confirms the front address and enrollment again after simulation. No unaffiliated wallet can join through a scan. Nonofficial campaigns retain their own settings.
+
+The scheduler considers the oldest windows every 20 seconds, subject to backoff. Rotation eligibility starts at 90 seconds. At most one rule is frozen per verified join. A scan must be at most 190 seconds old at registration. A missed match leaves a signed wallet in the open cohort. Waits over 15 minutes take precedence by slot. The score uses completed, successfully scanned seven-day windows. It is an observed rate, not a causal effect. Unmatched wallets and matched wallets remain subject to the same stock and fee checks.
+
+Run npm ci and npm test with Node 24. The selection suite runs the migration and tests in an isolated in-memory PostgreSQL environment. It does not submit any transactions.

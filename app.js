@@ -145,7 +145,7 @@ function wallet(){
  <div class="research"><section><h2>First delivery</h2>${hit?eventTime(hit)+' · '+receipt(hit):'No delivery recorded.'}</section>
  <section><h2>Selected by</h2>${esc(hit?.agent||'—')} · ${esc(hit?.reason||'No selection note.')}</section>
  <section><h2>Outcome</h2>${hit?outcomeLabel(hit):'—'}${hit?.outcome==='bought'?' · '+ext('https://solscan.io/tx/'+hit.purchaseSignature,'purchase proof'):''} · ${num(children.length)} confirmed children</section></div>
- <h2>Branch</h2><p>${hit?.accepted===true&&HZ.mint(hit.parent)?walletLink(hit.parent)+' → ':''}<b>${short(part)}</b> ${children.length?' → '+children.map(c=>walletLink(c.wallet)).join(' · '):''}</p>
+ <p>${link('decisions','selection log & rules')}</p><h2>Branch</h2><p>${hit?.accepted===true&&HZ.mint(hit.parent)?walletLink(hit.parent)+' → ':''}<b>${short(part)}</b> ${children.length?' → '+children.map(c=>walletLink(c.wallet)).join(' · '):''}</p>
  <h2>Events</h2>${table(['event','generation','agent','transaction'],events.map(r=>[esc(r.kind),esc(r.generation??'—'),esc(r.agent||'—'),receipt(r)]))}
  ${hit&&book.some(x=>x.signature===(hit.receiptId||hit.signature))?'<h2>Check subsequent activity</h2><div class="actions"><input id="later" aria-label="Purchase signature" placeholder="optional Pump buy signature"><button id="verifybuy">check finalized balance & proof</button></div><p id="follow-result" role="status"></p>':''}
  <h2>Recent swaps</h2>${ledgerRows(swaps)}<p>${link('infections','all infections')} · ${link('web/'+part,'wallet map')}</p></div>`;
@@ -465,6 +465,7 @@ function operatorPanel(){
  ${table(['recent activity','net SOL change','proof'],(d.records||[]).filter(r=>HZ.sig(r.sig)).map(r=>[esc(r.kind),money(r.delta),ext('https://solscan.io/tx/'+r.sig,'verify')]))}`:''}`
 }
 const officialRoot=()=>cfg.mint&&book.find(r=>r.mint===cfg.mint&&r.kind==='campaign'&&r.metadata?.external===true);
+const selection=makeSelection({cfg,link,ext,esc,short,addr,stamp,table,watch,root:officialRoot});
 async function checkActivation(){
  clearTimeout(activationTimer);
  const mint=cfg.mint;
@@ -493,7 +494,7 @@ function official(){
  page.innerHTML=`<div class="arch"><h1>HostZero · official campaign</h1><p role="status">${officialStatus()}</p>
  <p>${cfg.mint?addr(cfg.mint)+' · '+ext('https://pump.fun/coin/'+cfg.mint,'pump.fun'):'CA · TBA'}</p>
  <div class="research"><section><h2>01 / Join</h2>Accept an invitation with your Solana wallet. Network fees apply.</section>
- <section><h2>02 / Receive</h2>The dispatcher checks enrolled wallets and available rewards. Only confirmed deliveries count as infections. Joining does not guarantee a payout.</section>
+ <section><h2>02 / Receive</h2>Only signed joins enter the queue. A recent signal can affect order. ${link('decisions','See how the queue works.')} Only confirmed deliveries count as infections. Joining does not guarantee a payout.</section>
  <section><h2>03 / Invite</h2>Share your own link and follow verified branches and later buys.</section></div>
  <p>${link('infections','confirmed infections')} · ${link('ads/all','campaigns')} · ${link('launch','launch a coin')}</p></div>`
 }
@@ -502,7 +503,7 @@ function coordinatorStrip(hits){
  const money=v=>Number.isSafeInteger(v)?sol(v/1e9)+' SOL':'—';
  return `<div class="ops-strip">${link('HZ.0','<b>HZ.0</b> coordinator')}<span>${!cfg.mint?'awaiting official mint':!synced?'awaiting operator update':esc(d.phase)}</span>
  <span>queue <b>${synced?d.queued??'—':'—'}</b></span><span>stock <b>${synced&&d.inventory?esc(decimals(d.inventory,6)):'—'}</b></span>
- <span>spent <b>${money(d?.spent)}</b></span><span>delivered <b>${hits.length}</b></span>${link('rewards','fee ledger')}</div>`
+ <span>spent <b>${money(d?.spent)}</b></span><span>delivered <b>${hits.length}</b></span>${link('decisions','selection log')} ${link('rewards','fee ledger')}</div>`
 }
 function home(){
  const board=$('#obs'),expanded=$('.obs-signals')?.open??false;
@@ -564,7 +565,8 @@ function coordinator(){
  });
  page.innerHTML=`<div class="arch"><div class="big"><em>HZ.0</em> / coordinator</div><p>${policies[0][1]} ${link('training','review performance')}</p>
  <div class="hz-split"><div>${table(['window','signal','infected','bought more','holding'],groups)}</div>
- <div class="detail"><h2>How a wallet enters the count</h2><p>1. A signal points to an address.</p><p>2. A selection record explains the decision.</p><p>3. The first confirmed delivery adds the wallet. Later buys and exits change its outcome.</p>${link('infections','all infections')} · ${link('archive','event archive')}</div></div>
+ <div class="detail"><h2>How a wallet enters the count</h2><p>1. A wallet signs an invitation.</p><p>2. The latest eligible observer match is saved at enrollment. Unmatched wallets stay in the queue.</p><p>3. The first confirmed delivery adds the wallet. Later buys and exits change its outcome.</p>${link('infections','all infections')} · ${link('archive','event archive')}</div></div>
+ <h2>Dispatch order</h2>${selection.block('queue')}<p>${link('decisions','selection log & enrollment proof')}</p>
  ${agentLog(0)}<h2>External markets</h2><p>These 12 observers never enroll wallets. ${link('watch','scan results')}</p>${watch.overview()}<div id="operator-status">${operatorPanel()}</div></div>`
 }
 
@@ -615,10 +617,10 @@ function training(){
  const report=state.list.filter(m=>m.rows.length).map((m,i)=>{const {wallets,buys,sells}=HZ.rollup(m.rows),buyers=wallets.filter(w=>w.buys),repeat=buyers.filter(w=>w.buys>1);
  return [link('HZ.2',icon(m)+'HostZero'),num(buyers.length),repeat.length,buyers.length?num(repeat.length*100/buyers.length)+'%':'—',num(buys),num(sells),num(buys-sells)]});
  page.innerHTML=`<div class="arch"><div class="big">Which buyers <em>come back?</em></div>
- <p>Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
+ <p>${link('decisions','selection log')} · Review repeat purchases in the latest HostZero swaps. One wallet can place multiple orders in a single transaction.</p>
  ${table(['pool','buyers','repeat','share','buy SOL','sell SOL','net SOL'],report)}
  <div class="hz-split"><div><h2>How to read the results</h2><p>Repeat share counts wallets with two or more buy fills divided by wallets with at least one buy fill. An active wallet can be automated.</p><p>For HostZero campaigns, the meaningful test is whether a delivered token leads to a voluntary purchase. This table covers the official mint only.</p>${link('docs/training','measurement rules')}</div>
- <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${watch.diagnostics()}${banner()}</div>`
+ <div><h2>Campaign outcomes</h2>${table(['campaign','delivered','verified later buys'],(state.record?.outcomes||[]).map(r=>[esc(r.name),esc(r.delivered),esc(r.repeat)]))}${!state.record?.outcomes?.length?'<p>No verified results.</p>':''}</div></div>${selection.block('scores')}${watch.diagnostics()}${banner()}</div>`
 }
 
 function drafts(type){
@@ -807,11 +809,12 @@ async function loadBook(){
    const rows=await r.json();next.push(...rows);if(rows.length<500)break
   }
   if(!registryError&&JSON.stringify(book)===JSON.stringify(next)){observe();if((view==='c'||view==='official')&&!book.length){reading=false;render()}return}
-  book=next;readOperator();registryError='';state.record=merged();refreshViews();observe()
+  book=next;readOperator();if(officialRoot())selection.sync();registryError='';state.record=merged();refreshViews();observe()
  }catch{registryError='Receipt service unavailable. Retrying automatically.';if(['official','c','pad','ads'].includes(view)&&!$('#plan'))render()}
  finally{reading=false;if(repeatRead){repeatRead=false;loadBook()}}
 }
 function refreshViews(){
+ if(view==='decisions'){selection.refresh();return}
  if(view==='watch'){watch.refresh();return}
  if(['launch','ads'].includes(view)&&part!=='all'||['docs','how','privacy','terms'].includes(view))return;
  if(view==='infections'||view==='archive'&&part==='infected'){refreshLedger?.();return}
@@ -860,6 +863,10 @@ function rewards(){
 }
 async function rankCampaign(root,members,delivered,ranked){
  const area=$('#ranking'),wallet=who;
+ if(area&&root.metadata.external===true){
+  area.innerHTML=`<h2>Official delivery queue</h2>${selection.block('queue')}<p>${link('decisions','selection log')} · ${link('training','seven-day results')}</p>`;
+  selection.sync();return
+ }
  if(!area||!members.length)return;
  const waiting=members.filter(m=>!delivered.has(m.signer));
  if(!waiting.length){area.textContent='All enrolled wallets have received a delivery.';return}
@@ -936,12 +943,12 @@ function detail(id=part){
  <p>mint · ${addr(r.mint)}　root · ${addr(root)}</p>
  <p>${esc(r.metadata.audience||'Open by invitation.')}</p>
  ${r.kind==='campaign'&&!r.metadata.external?`<p>Planned budget · ${esc(r.metadata.budget)} SOL　distribution · ${esc(r.metadata.share)}%</p>`:''}
- <p>Each person accepts a public invitation. ${r.metadata.external?'The operator sends one token per eligible wallet as rewards allow.':'The root wallet approves deliveries.'} Accepting an invitation does not guarantee delivery. ${r.metadata.external?link('infections','track infections'):''}</p></div>
+ <p>Each person accepts a public invitation. ${r.metadata.external?'One token per eligible wallet as rewards allow. Joining links your public address to a recent market signal, if available. The match and transaction reference are public. No match is required.':'The root wallet approves deliveries.'} Accepting an invitation does not guarantee delivery. ${r.metadata.external?link('infections','track infections'):''}</p></div>
  <div class="detail"><h2>${able?'Root wallet':member?'Joined · generation '+member.generation:'Invited by '+short(inviter)}</h2>
  ${able||member?'':`<button id="join" class="act">accept invitation</button>`}
  <p>Invitation link · ${member?'your branch':'root'}</p><input readonly id="invite" aria-label="Invitation link" value="${esc(share)}"><button id="copyLink">copy link</button>
  <p>${delivered.length} confirmed deliveries · ${members.length-delivered.length} waiting</p></div></div>
- ${r.metadata.external?'<section id="operator-status">'+operatorPanel()+'</section>':''}<section id="ranking" aria-live="polite"></section><h2>Invitation tree</h2><p class="d">Pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
+ ${r.metadata.external?'<section id="operator-status">'+operatorPanel()+'</section>':''}<section id="ranking" aria-live="polite"></section><h2>Invitation tree</h2><p class="d">Invitation history · pending recipients first · ${ranked?'most accepted invitations first':'oldest acceptance first'}. Children count signed invitations only.</p>
  ${table(['wallet','parent','generation','children','joined UTC','delivery'],members.map((x,i)=>{
  const sent=queued.get(x.signer);
  return [addr(x.signer),addr(x.parent),x.generation,connections.get(x.signer)||0,ext('https://solscan.io/tx/'+x.signature,stamp(Date.parse(x.block_time))),sent?ext('https://solscan.io/tx/'+receiptSig(sent),decimals(sent.metadata.raw,sent.metadata.decimals)+' tokens'):able&&!r.metadata.external?`<button data-give="${i}">deliver</button>`:'pending']
@@ -1133,6 +1140,7 @@ function render(){
  else if((view==='launch'||view==='ads')&&part==='drafts')drafts(view);
  else if(view==='ads'&&part==='all')listings(false);
  else if(view==='watch')watch.route(page,Number(part));
+ else if(view==='decisions')selection.route(page,part);
  else if(view==='official')official();
  else if(view==='c')detail();
  else if(view==='rewards')rewards();
@@ -1145,7 +1153,8 @@ function render(){
  else if(Object.hasOwn(routes,view))live(routes[view]);
  else page.innerHTML=`<p class="big">No HostZero record at this address.</p><p>${link('','return home')}</p>`;
  if(['launch','ads','pad','official','c','rewards'].includes(view))pending()
- if(!view||view==='training'||view==='HZ.0')watch.read()
+ if(!view||view==='training'||view==='HZ.0')watch.read();
+ if(view==='training'||view==='HZ.0')selection.sync()
 }
 applyConfig({mint:cfg.mint,handle:cfg.x});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);filters.web=null;filters.multi=false;render()});
