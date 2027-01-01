@@ -61,7 +61,7 @@ function metrics(rows){
  return [wallets.length,buys-sells,wallets.filter(w=>w.buys>1).length,wallets.length,rows.length,rows[0]?.price,buys,sells];
 }
 function value(i,n){return n==null?'—':i===5?usd(n):[1,6,7].includes(i)?sol(n)+' SOL':num(n)}
-let cycle=0,feedMode='infections',primary='map';
+let cycle=0,feedMode='infections',primary='price';
 function applyConfig(row){
  const next=row.mint||'',changed=cfg.mint!==next;
  cfg.x=row.handle||'';cfg.mint=next;
@@ -76,7 +76,7 @@ function applyConfig(row){
  logState.q='';logState.filter='all';logState.page=0;
  cycle++;Object.assign(state,{list:[],record:null,error:'',busy:false,updated:0,index:0});
  filters.query='';filters.side='all';filters.web=null;filters.multi=false;
- primary=next?'price':'map';
+ primary='price';
  if(!['ads','launch'].includes(view)||part==='all')render();
  if(next)pull()
 }
@@ -149,42 +149,18 @@ function infectionFeed(){
  const list=infectionRows();
  return table(['UTC','recipient','agent','outcome','proof'],list.slice(0,24).map(r=>[Number.isFinite(r.at)?time(r.at):'—',walletLink(r.wallet),esc(r.agent||'—'),outcomeLabel(r),receipt(r)]))
 }
-function activityRail(){
- const rows=infectionRows(),n=k=>rows.filter(x=>x.outcome===k).length;
- return `<div class="rail"><div><b>01</b> Received <em>${rows.length}</em><p>First confirmed delivery to a wallet.</p></div>
- <div><b>02</b> Bought more <em>${n('bought')}</em><p>A later buy on the same mint.</p></div>
- <div><b>03</b> Passed it on <em>${new Set(rows.filter(r=>r.accepted===true&&HZ.mint(r.parent)).map(r=>r.parent)).size}</em><p>An invitation led to a new host.</p></div></div>`
-}
-
 const captions=['overview','buy SOL − sell SOL','two or more buy fills','distinct addresses','buys + sells','latest execution','SOL spent','SOL received'];
-function glyph(c,w,h,k){
- const cx=w/2,cy=h/2,scale=Math.min(w/42,h/12);
- c.save();c.font='bold '+Math.max(6,scale*1.22)+'px monospace';
- for(let x=-19;x<=19;x++)for(let y=-5;y<=5;y++){
-  let q=0;const ax=Math.abs(x),ay=Math.abs(y),radius=Math.hypot(x,y);
-  switch(k){
-   case 1:q=(ax<15&&ay===2)||(ax>11&&ax<=15&&Math.abs(y-(x>0?-2:2))===15-ax)?1:0;if(ax===15&&ay===2)q=2;break;
-   case 2:q=Math.abs(Math.hypot((ax-5)*.8,y)-4)<.65?1:0;if(ax===5&&ay===4&&x*y>0)q=2;break;
-   case 3:q=(Math.abs(Math.hypot(ax-10,y)-2)<.65||Math.abs(radius-4)<.7||(!y&&ax<8))?1:0;if(!y&&[0,10].includes(ax))q=2;break;
-   case 4:q=(ax<=15&&(Math.abs(y-3*Math.sin(x*.42))<.6||Math.abs(y+3*Math.sin(x*.42))<.6||(x%3===0&&ay<Math.abs(3*Math.sin(x*.42)))))?1:0;if(!y&&ax%7===0)q=2;break;
-   case 5:q=(Math.abs(Math.hypot(x*.57,y)-4)<.52||(!x&&ay<=5)||(!y&&ax<11))?1:0;if(radius<2)q=2;break;
-   case 6:case 7:{const a=k===6?15-ax:ax;q=((a%5===0&&ay<=4)||(a%5===4-ay&&ay<4))&&ax<=15?1:0;if((k===6?ax===0:ax===15)&&!y)q=2;break}
-  }
-  if(q)text(c,q===2?'◆':(x+y)%3?'#':'+',cx+x*scale,cy+y*scale*1.03,q===2?red:'#aaa','center')
- }
- c.restore()
-}
 function drawPath(el){
  const rows=infectionRows();
  const roots=rows.filter(r=>r.accepted===true&&HZ.mint(r.parent));
  const lookup=new Map(roots.map(r=>[r.wallet,r.parent]));
  let points=[];
- const art=new Image();art.src='hostzero.png';
+
  const paint=canvas(el,(c,w,h)=>{
   const cy=h*.49,small=w<450;
   points=[];c.font=(small?'10':'12')+'px monospace';
-  text(c,roots.length?'ACCEPTED INVITATIONS':'HOW AN INFECTION SPREADS',7,14,gray);
-  text(c,roots.length?num(roots.length)+' edges':'mechanism',w-8,14,red,'right');
+  text(c,'ACCEPTED INVITATIONS',7,14,gray);
+  text(c,num(roots.length)+' edges',w-8,14,red,'right');
   if(roots.length){
    const wallets=[...new Set(roots.flatMap(r=>[r.parent,r.wallet]))].slice(0,90);
    const byId=new Map();
@@ -195,41 +171,20 @@ function drawPath(el){
    for(const p of points){c.fillStyle=lookup.has(p.id)?red:white;c.fillRect(p.x-4,p.y-4,8,8);if(wallets.length<12)text(c,p.id.slice(0,5),p.x,p.y+14,gray,'center')}
    text(c,'select a wallet to inspect its path',8,h-10,gray);return
   }
-  const xpos=[.11,.37,.63,.89].map(x=>x*w),gap=Math.min(47,h*.15);
-  const wire=(i,y1,y2,col)=>{
-   const a=xpos[i],b=xpos[i+1],mid=(a+b)/2;
-   c.beginPath();c.moveTo(a,y1);c.bezierCurveTo(mid,y1,mid,y2,b,y2);c.strokeStyle=col;c.stroke();
-  };
-  wire(0,cy,cy-1.18*gap,'#aaa');wire(0,cy,cy+1.18*gap,'#777');
-  for(const sign of [-1,1]){
-   const ya=cy+sign*1.18*gap;
-   wire(1,ya,ya,'#777');
-   for(const s of [-1,1])wire(2,ya,ya+s*gap*.54,'#555')
-  }
-  function node(x,y,size,ink,letter){
-   c.fillStyle='#000';c.fillRect(x-size,y-size,2*size,2*size);
-   c.strokeStyle=ink;c.strokeRect(x-size+.5,y-size+.5,2*size,2*size);
-   text(c,letter,x,y,ink,'center')
-  }
-  const side=small?40:64;c.fillStyle='#000';c.fillRect(xpos[0]-side/2,cy-side/2,side,side);
-  if(art.naturalWidth)c.drawImage(art,xpos[0]-side/2,cy-side/2,side,side);
-  for(const s of [-1,1]){
-   const y=cy+s*1.18*gap;
-   node(xpos[1],y,10,red,'+');node(xpos[2],y,10,'#ffd000','↗');
-   for(const t of [-1,1])node(xpos[3],y+t*gap*.54,5,'#ccc','·')
-  }
-  ;['seed','delivery','accept','invite'].forEach((v,i)=>text(c,v,xpos[i],h-15,i===1?red:white,'center'))
+  text(c,'No accepted invitations yet',w/2,h*.5,gray,'center');
+  text(c,'open infections',8,h-10,white);
  });
- art.onload=paint;stop.push(()=>{art.onload=null});
+
  el.onclick=e=>{const p=points.find(a=>Math.hypot(e.offsetX-a.x,e.offsetY-a.y)<10);location.hash=p?'/w/'+p.id:'/infections'}
 }
-function annotations(c,w,bins,x,top,bottom){
- const events=infectionRows().filter(r=>Number.isFinite(r.at));if(!events.length)return;
- const hits=new Map();
- for(const r of events){const i=bins.findIndex(b=>r.at>=b.t&&r.at<b.t+state.period*1000);if(i>=0)hits.set(i,(hits.get(i)||0)+1)}
+function annotations(c,bins,x,top,bottom){
+ const hits=new Map(),period=state.period*1000;
+ for(const r of infectionRows()){
+  const i=Math.floor((r.at-bins[0].t)/period);
+  if(i>=0&&i<bins.length)hits.set(i,(hits.get(i)||0)+1)
+ }
  for(const [i,count] of hits){const p=x(i);line(c,p,top,p,bottom,'#8c2727');text(c,'◆'+count,p,top+5,red,'center')}
 }
-
 function header(){
  const rows=all(),stats=rows.length?metrics(rows):[];
  const tabs=[['','HostZero'],...channels.map((_,i)=>['HZ.'+i,'HZ.'+i+' <em>'+(stats.length?value(i,stats[i]):'')+'</em>'])];
@@ -274,53 +229,73 @@ async function pull(){
  }catch{if(token===cycle)state.error='HostZero feed delayed. Retrying automatically.'}
  finally{if(token!==cycle)return;state.busy=false;if(HZ.mint(cfg.mint)){header();update()}}
 }
-function drawBars(el,m,small=false){
- let hover=-1;
+function emptyClock(paint,ms){
+ let tick=Math.floor(Date.now()/ms);
+ const timer=setInterval(()=>{
+  const now=Math.floor(Date.now()/ms);
+  if(document.hidden||tick===now)return;
+  tick=now;paint()
+ },Math.min(ms,5000));
+ stop.push(()=>clearInterval(timer))
+}
+function drawBars(el,m){
+ let pointer=null;
  const paint=canvas(el,(c,w,h)=>{
-  const rows=m?.rows||[],bins=HZ.candles(rows,small?5:state.period).slice(-Math.max(16,Math.floor((w-(small?20:70))/(small?6:8))));
-  const pad=small?4:8,r=w-(small?4:Math.min(102,w*.25)),bottom=h-(small?4:22),top=small?7:28;
-  const low=Math.min(...bins.map(b=>b.l)),high=Math.max(...bins.map(b=>b.h)),span=(high-low)||low*.001;
-  const step=(r-pad)/Math.max(1,bins.length),x=i=>pad+(i+.5)*step,y=v=>top+(high-v+(high===low?span/2:0))*(bottom-top)*.63/span;
-  if(!small)for(let i=0;i<=4;i++){const yy=top+(bottom-top)*.63*i/4;line(c,pad,yy,r,yy,'#202020');if(bins.length&&high>low)text(c,usd(high-span*i/4),r+6,yy)}
-  if(!bins.length){
-   for(let i=0;i<=8;i++)line(c,pad+i*(r-pad)/8,top,pad+i*(r-pad)/8,bottom,'#151515');
-   line(c,pad,bottom,r,bottom,'#333');
-   text(c,'HOSTZERO / USD',pad,12,white);text(c,'VOL · SOL',pad,bottom-10,gray);text(c,cfg.mint?'Awaiting indexed swaps':'Awaiting the official mint',(pad+r)/2,h*.43,gray,'center');text(c,state.period+'s  UTC',w-8,h-10,gray,'right');return
+  const narrow=w<510,period=state.period*1000,rows=m?.rows||[];
+  c.font=narrow?'10px monospace':'11px monospace';
+  const pad=6,r=w-(narrow?79:104),top=29,bottom=h-22,priceEnd=top+(bottom-top)*.69;
+  const bins=HZ.windowed(HZ.candles(rows,state.period),period,Math.max(12,Math.floor((r-pad)/9)),Date.now());
+  const step=(r-pad)/bins.length,x=i=>pad+(i+.5)*step,bars=bins.filter(b=>b.n);
+  const hi=Math.max(...bars.map(b=>b.h)),lo=Math.min(...bars.map(b=>b.l));
+  const margin=Math.max((hi-lo)*.12,hi*.0001),upper=hi+margin,lower=Math.max(0,lo-margin),range=upper-lower;
+  const y=v=>top+(upper-v)/range*(priceEnd-top);
+  const peak=Math.max(0,...bars.map(b=>b.b+b.s)),volH=bottom-priceEnd-20;
+  const price=v=>Number(v.toPrecision(6)).toString();
+  const mark=i=>{const xx=x(i);line(c,xx,top,xx,bottom,'#1d1d1d');text(c,time(bins[i].t),xx,h-9,'#a6a6a6',i===bins.length-1?'right':'center')};
+  const gap=Math.ceil(80/step);
+  for(let i=bins.length-1;i>=Math.ceil(25/step);i-=gap)mark(i);
+  for(let i=0;i<=4;i++){
+   const yy=top+(priceEnd-top)*i/4;
+   line(c,pad,yy,r,yy,'#252525');line(c,r,yy,r+4,yy,'#555');
+   text(c,bars.length?price(upper-i*range/4):'—',r+8,yy,'#aaa')
   }
-  const max=Math.max(...bins.map(b=>b.b+b.s));
-  if(small)c.font='10px monospace';
+  line(c,r,top,r,bottom,'#383838');line(c,pad,bottom,r,bottom,'#383838');
+  text(c,'USD',r+8,12,gray);text(c,'UTC',r+8,h-9,gray);
+  text(c,'VOL · SOL',pad,priceEnd+11,gray);text(c,peak?sol(peak):'—',r+8,bottom-volH,gray);
+  const hover=pointer?Math.floor((pointer.x-pad)/step):-1;
+  const current=bins[hover]||bins.at(-1);
+  let caption=['o','h','l','c'].map(k=>k.toUpperCase()+' '+(current.n?price(current[k]):'—')).join('   ');
+  if(c.measureText(caption).width>r-pad)caption=time(current.t)+' UTC  C '+(current.n?price(current.c):'—');
+  text(c,caption,pad,12,white);
+  if(current.n)text(c,sol(current.b+current.s)+'  ·  '+current.n+' swaps',pad+73,priceEnd+11,white);
   bins.forEach((b,i)=>{
-   const xx=x(i),bw=Math.max(1,Math.min(10,step*.68)),v=(b.b+b.s)/max;
-   const active=i===hover;
-   if(small){
-    const n=Math.max(1,Math.round(Math.pow(v,.36)*(h*.82)/9));
-    for(let j=0;j<n;j++)text(c,j===n-1&&v>.76?'▲':j<(b.b/(b.b+b.s))*n?'○':'×',xx,bottom-5-j*9,j===n-1&&v>.76?'#ffcf00':j<(b.b/(b.b+b.s))*n?'#aaa':'#fb423c','center');
-    if(i)line(c,x(i-1),y(bins[i-1].c),xx,y(b.c),'#fff');
-   }else{
-    const col=b.c>=b.o?'#efefef':'#ff4136';
-    line(c,xx,y(b.h),xx,y(b.l),col);c.fillStyle=col;c.fillRect(xx-bw/2,Math.min(y(b.o),y(b.c)),bw,Math.max(1,Math.abs(y(b.o)-y(b.c))));
-    c.fillStyle='#737373';c.fillRect(xx-bw/2,bottom,bw,-v*h*.21);
-    c.fillStyle=red;c.fillRect(xx-bw/2,bottom,bw,-b.s/max*h*.21);
-    if(i%Math.max(1,Math.ceil(91/step))===0)text(c,time(b.t),Math.max(30,xx),h-8,gray,'center');
-    if(active)line(c,xx,top,xx,bottom,'#777');
+   if(!b.n)return;
+   const xx=x(i),bw=Math.max(2,Math.floor(step*.64)),col=b.c>=b.o?'#efefef':red;
+   line(c,xx,y(b.h),xx,y(b.l),col);c.fillStyle=col;c.fillRect(xx-bw/2,Math.min(y(b.o),y(b.c)),bw,Math.max(1.5,Math.abs(y(b.o)-y(b.c))));
+   if(peak){
+    c.fillStyle='#888';c.fillRect(xx-bw/2,bottom,bw,-(b.b+b.s)/peak*volH);
+    c.fillStyle=red;c.fillRect(xx-bw/2,bottom,bw,-b.s/peak*volH)
    }
   });
-  if(!small){
-   annotations(c,w,bins,x,top,bottom);
-   const b=bins[hover]||bins.at(-1);
-   const caption=time(b.t)+' UTC  '+usd(b.c)+'  ·  '+b.n+' swaps  ·  '+sol(b.b+b.s)+' SOL';
-   text(c,w<465?caption.split('  ·  ')[0]:caption,pad,12,white);
-   c.setLineDash([3,4]);line(c,pad,y(b.c),r,y(b.c),'#999');c.setLineDash([]);
-   el.onpointermove=e=>{const i=Math.floor((e.offsetX-pad)/step);if(i!==hover){hover=i;paint()}};
-   el.onpointerleave=()=>{hover=-1;paint()}
+  annotations(c,bins,x,top,priceEnd);
+  if(bins[hover]){
+   const xx=x(hover),yy=Math.max(top,Math.min(priceEnd,pointer.y));
+   c.setLineDash([3,4]);line(c,xx,top,xx,bottom,'#9b9b9b');line(c,pad,yy,r,yy,'#666');c.setLineDash([]);
+   const stampX=Math.max(34,Math.min(xx,r-30));
+   c.fillStyle=white;c.fillRect(stampX-30,h-18,60,18);text(c,time(current.t),stampX,h-9,'#000','center');
+   if(bars.length){c.fillStyle=white;c.fillRect(r,yy-8,w-r,16);text(c,price(upper-(yy-top)*range/(priceEnd-top)),r+4,yy,'#000')}
   }
- })
+ });
+ if(!m?.rows?.length)emptyClock(paint,state.period*1000);
+ el.onpointermove=e=>{pointer={x:e.offsetX,y:e.offsetY};paint()};
+ el.onpointerleave=()=>{pointer=null;paint()};
+ stop.push(()=>{el.onpointermove=el.onpointerleave=null})
 }
 function ledgerRows(rows,wide=false){
  return table(wide?['time UTC','wallet','side','coin','SOL','USD price','source']:['time UTC','trade','SOL','USD price','wallet'],rows.map(r=>[tx(r),...(wide?[addr(r.wallet)]:[]),r.buy?'<b>buy</b>':'<em>sell</em>',...(wide?[icon(state.list.find(m=>m.mint===r.market))+r.symbol]:[]),sol(r.sol),usd(r.price),wide?ext('https://solscan.io/tx/'+r.signature,'Solscan'):addr(r.wallet)]))
 }
 function banner(){
- return `<p class="d note">${state.error||(!HZ.mint(cfg.mint)?'HostZero / SOL · CA: TBA':!all().length?'Waiting for HostZero swaps.':'HostZero / SOL · latest swaps · UTC · '+ext(poolUrl(focused()),'GeckoTerminal'))}</p>`
+ return `<p class="d note">${state.error||(!HZ.mint(cfg.mint)?'HostZero / SOL · awaiting official mint':!all().length?'Waiting for HostZero swaps.':'HostZero / SOL · latest swaps · UTC · '+ext(poolUrl(focused()),'GeckoTerminal'))}</p>`
 }
 function live(draw){
  let unload=()=>{};
@@ -336,11 +311,11 @@ function live(draw){
 function charts(m){
  const hits=infectionRows(),fills=m?.rows||[];
  return `<div class="chart"><div class="cap">${icon()}<b>HostZero</b>
- <span class="tf"><button data-chart="map" class="${primary==='map'?'on':''}">spread</button><button data-chart="price" class="${primary==='price'?'on':''}">price</button></span>
- <span class="tf periods">${periodButtons()}</span><span class="e hide">${m?.price?usd(m.rows[0]?.price||m.price) :'price in USD'}</span></div>
+ <span class="tf"><button data-chart="price" class="${primary==='price'?'on':''}">price</button><button data-chart="map" class="${primary==='map'?'on':''}">paths</button></span>
+ <span class="tf periods">${periodButtons()}</span><span class="e hide">${m?.price?usd(m.rows[0]?.price||m.price) :'— USD'}</span></div>
  <div class="cv"><canvas id="market" aria-label="HostZero price and infection markers"></canvas><canvas id="spread" aria-label="HostZero transmission paths"></canvas></div></div>
  <div class="feed"><div class="cap"><span class="tf"><button data-log="infections" class="${feedMode==='infections'?'on':''}">infections</button><button data-log="trades" class="${feedMode==='trades'?'on':''}">trades</button></span><span class="e">${link(feedMode,'view all')}</span></div>
- <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills)}${feedMode==='infections'&&!hits.length?activityRail():feedMode==='trades'&&!fills.length?`<div class="trade-wait">HostZero / SOL<p>${esc(state.error||(!cfg.mint?'Trading starts with the official mint.':'Waiting for the first indexed swap.'))}</p>${link('docs/markets','price & volume')}</div>`:''}</div></div>`
+ <div class="rows">${feedMode==='infections'?infectionFeed():ledgerRows(fills)}${(feedMode==='infections'?!hits.length:!fills.length)?`<div class="book-empty"><span>${feedMode==='infections'?'No confirmed deliveries':'No indexed trades'}</span></div>`:''}</div></div>`
 }
 function mount(m){
  const chart=$('#market'),spread=$('#spread');let end;
@@ -368,24 +343,48 @@ function series(rows){
  return Array.from(groups,([t,r])=>({t,values:metrics(r)})).reverse()
 }
 function trace(el,points,index){
- canvas(el,(c,w,h)=>{
-  for(let j=1;j<4;j++)line(c,3,h*j/4,w-3,h*j/4,'#1e1e1e');
-  for(let j=1;j<8;j++)line(c,w*j/8,4,w*j/8,h-4,'#161616');
-  const values=points.slice(-Math.floor(w/7)).map(p=>p.values[index]);
-  if(!values.length){glyph(c,w,h,index);return}
-  const max=Math.max(...values,0),min=Math.min(...values,0),range=max-min||1;
-  const y=v=>h-9-(v-min)/range*(h-18);
+ const paint=canvas(el,(c,w,h)=>{
+  const left=7,right=w-(w>400?92:60),top=10,base=h-22;
+  c.font=w>400?'11px monospace':'10px monospace';
+  const buckets=HZ.windowed(points,5000,Math.max(8,Math.floor((right-left)/7)),Date.now());
+  const seen=buckets.filter(p=>p.values),values=seen.map(p=>p.values[index]);
+  const hi=Math.max(...values),lo=Math.min(...values);
+  const max=index===5?hi+(hi-lo||hi*.002)*.12:Math.max(hi,hi===0&&lo===0?1:0);
+  const min=index===5?lo-(hi-lo||hi*.002)*.12:Math.min(lo,0);
+  const range=max-min||1;
+  const x=i=>left+(right-left)*(i+.5)/buckets.length,y=v=>base-(v-min)/range*(base-top);
+  const ticks=Math.max(2,Math.floor((right-left)/85)+1);
+  for(let i=0;i<ticks;i++){
+   const k=Math.round(i*(buckets.length-1)/(ticks-1)),xx=x(k);
+   line(c,xx,top,xx,base,'#242424');
+   text(c,time(buckets[k].t),xx,h-9,'#929292',!i?'left':i===ticks-1?'right':'center')
+  }
+  const label=v=>index===5?Number(v.toPrecision(w>400?6:3)).toString():compact(v);
+  for(let j=0;j<=3;j++){
+   const yy=top+(base-top)*j/3;
+   line(c,left,yy,right,yy,j===3?'#383838':'#222');
+   if(!seen.length||j===0||j===3)text(c,seen.length?label(min+range*(1-j/3)):'—',right+5,yy,gray)
+  }
+  line(c,right,top,right,base,'#383838');
+  if(!seen.length)return;
   let prev;
-  values.forEach((v,k)=>{
-   const x=w-8-(values.length-1-k)*7,yy=y(v);
-   if(prev)line(c,prev[0],prev[1],x,yy,'#ddd');
-   for(let z=y(0);Math.abs(yy-z)>7;z+=yy>z?8:-8)text(c,'○',x,z,v<0?'#ab3630':'#787878','center');
-   c.fillStyle=v<0?red:'#fff';c.fillRect(x-1,yy-1,3,3);prev=[x,yy]
+  buckets.forEach((p,k)=>{
+   if(!p.values){prev=null;return}
+   const v=p.values[index],xx=x(k),yy=y(v);
+   if(index===5){
+    if(prev)line(c,prev[0],prev[1],xx,yy,white);
+    prev=[xx,yy]
+   }else{
+    c.fillStyle=v<0||index===7?'#a63128':'#666';
+    c.fillRect(xx-2,y(0),4,yy-y(0));
+   }
+   c.fillStyle=v<0||index===7?red:white;c.fillRect(xx-2,yy-1,4,2)
   })
- })
+ });
+ if(!points.length)emptyClock(paint,5000)
 }
 function home(){
- const market=focused(),rows=all(),stats=rows.length?metrics(rows):[],points=series(rows),d=state.record?.metrics||{};
+ const market=focused(),rows=all(),points=series(rows),stats=points.at(-1)?.values||[],d=state.record?.metrics||{};
  const hits=infectionRows(),count=k=>hits.filter(r=>r.outcome===k).length;
  page.innerHTML=`<div class="home terminal">
  <header><div><div class="big inf1">${link('infections',num(hits.length)+' wallets infected','headline')} with HostZero</div>
@@ -393,12 +392,12 @@ function home(){
  <p class="d">One wallet. How far can it spread? Follow each delivery, purchase and invitation. ${link('how','how it works')}</p></div>
  <div class="price"><span>one infection　${link('docs/money','details')}</span><b>${esc(d.costSol??'—')} SOL</b><span>confirmed hosts　${link('holders','holders')}</span><b>${esc(d.hosts??'—')}</b><span>market cap</span><b>${market?.cap?'$'+compact(market.cap):'— USD'}</b></div></header>
  ${charts(market)}
- <div class="key d"><b>HostZero signals</b> · 5s windows　<em>◆</em> delivery　<span class="y">↗</span> accepted invitation　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
+ <div class="key d"><b>HostZero signals</b> · 5s windows　<em>◆</em> confirmed delivery　<span class="e">${link('pad','project launches')} · ${link('web','wallet map')}</span></div>
  <div class="wins scan"><a class="win" href="#/HZ.0"><div class="h"><b>HZ.0</b> coordinator <em>network</em></div>
  <div class="brief"><b>Follow the first wallet.</b><p>Verified deliveries　<em>${hits.length}</em><br>Still holding　${count('holding')}<br>Exited　${count('exited')}</p></div>
  <div class="foot">selection log <b>inspect</b></div></a>
- ${channels.slice(1).map((title,j)=>`<a class="win" href="#/HZ.${j+1}"><div class="h"><b>HZ.${j+1}</b><span class="cut1">${title}</span><em>${stats.length?value(j+1,stats[j+1]):units[j+1]}</em></div>
- <div class="poolpick"><span class="str">${icon()}<b>HostZero</b><span>${rows.length?time(rows[0].time)+' UTC':'signal key'}</span></span>
+ ${channels.slice(1).map((title,j)=>`<a class="win" href="#/HZ.${j+1}"><div class="h"><b>HZ.${j+1}</b><span class="cut1">${title}</span><em>${stats.length?value(j+1,stats[j+1]):'— '+units[j+1]}</em></div>
+ <div class="poolpick"><span class="str"><b>HostZero / SOL</b><span>5s · UTC</span></span>
  <canvas data-metric="${j+1}" aria-label="HostZero ${title}"></canvas></div>
  <div class="foot">${captions[j+1]}<b>inspect</b></div></a>`).join('')}</div></div>${banner()}`;
  mount(market);$$('[data-metric]').forEach(el=>trace(el,points,+el.dataset.metric))
@@ -465,7 +464,7 @@ function web(){
  const el=$('#web'),paint=canvas(el,(c,w,h)=>{
   const positions=new Map(state.list.map((m,i)=>[m.mint,[w/2,(i+1)*h/(state.list.length+1)]]));
   if(!rows.length){
-   glyph(c,w,Math.min(220,h),3);text(c,'HostZero / wallet map',w/2,h*.63,white,'center');
+   text(c,'HostZero / wallet map',w/2,h*.63,white,'center');
    text(c,'Awaiting the first trading wallet',w/2,h*.63+24,gray,'center')
   }
   const visible=subset.slice(0,200);

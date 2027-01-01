@@ -80,3 +80,10 @@ test('receipt alone does not prove adoption, buying or an invitation',()=>{
  assert.equal(status(accepted).accepted,true);
  assert.equal(status({...accepted,parent:delivered.wallet}).accepted,false);
 });
+test('UTC chart windows preserve gaps and never invent empty bars',()=>{
+ const p=H.windowed([],5000,3,16432);
+ assert.deepEqual(p,[{t:5000},{t:10000},{t:15000}]);
+ const bars=H.windowed([{t:5000,c:1},{t:15000,c:3}],5000,3,94850);
+ assert.deepEqual(bars,[{t:5000,c:1},{t:10000},{t:15000,c:3}]);
+ assert.equal(H.windowed([{t:35000,n:1}],5000,18,61000).filter(b=>b.n).length,1)
+});

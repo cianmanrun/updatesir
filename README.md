@@ -10,7 +10,7 @@ Serve this folder with `python -m http.server 8080 --bind 127.0.0.1` and open ht
 
 The terminal requests no market data until its mint is configured. With an official mint, it reads only the matching SOL pair with the largest reported USD reserves. Each fill must carry both expected mint addresses. No global pool discovery or unrelated fallback feeds are used. If the source fails, only previously verified same-mint data can remain visible, with a delay notice.
 
-Seven five-second plots show different metrics of this one asset. Header totals span the observed fills, not the token lifetime. Each trade time links to Solscan.
+Seven five-second plots show different metrics of this one asset. Panel readings use the last observed five-second window. Navigation totals span the observed fills. Each trade time links to Solscan.
 
 ## HostZero integration
 
@@ -54,7 +54,7 @@ For the live read model, have a trusted indexer upsert the dashboard object abov
 
 | Surface | HostZero behavior |
 | --- | --- |
-| Terminal and chart | Switch between the distribution diagram and the price chart. See deliveries and trades in separate feeds. Only the official mint populates market views. |
+| Terminal and chart | The terminal opens on the price and volume chart. Switch to paths to inspect accepted invitations. See deliveries and trades in separate feeds. Only the official mint populates market views. |
 | Agent windows | HZ.0 coordinates the record view. HZ.1 through HZ.7 inspect seven signals from one market. Decisions, deliveries and outcomes remain separate. |
 | Archive and infected | Use the header count, Infections tab or `#/archive/infected`. Find a wallet, filter outcomes, inspect the proof and export records. |
 | Wallet, web and trades | Inspect delivery context, follow-up activity and observed fills. No unrelated market discovery. |
