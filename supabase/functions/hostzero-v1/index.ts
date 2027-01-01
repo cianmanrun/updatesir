@@ -110,7 +110,7 @@ async function follow({delivery,purchase}:any){
  const wallet=first.recipient,mint=first.mint
  let verified=null,when=null
  if(purchase&&!prev?.purchase){
-  const tx=await rpc('getTransaction',[purchase,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'finalized'}])
+  const tx=await rpc('getTransaction',[purchase,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'finalized'}])
   check(tx?.meta?.err===null&&tx.slot>first.slot&&tx.blockTime>Date.parse(first.block_time)/1000&&tx.transaction.signatures[0]===purchase,'Not a later successful transaction')
   const {accountKeys:keys,instructions}=tx.transaction.message
   const i=keys.findIndex((x:any)=>x.pubkey===wallet&&x.signer)
@@ -145,7 +145,7 @@ async function record({signature,kind,mint,campaign,parent,recipient,recipients,
   check(prior.mint===mint&&prior.kind===kind&&(!campaign||campaign===prior.campaign)&&(!batch||prior.metadata.batch===await hash(JSON.stringify(recipients))),'Receipt mismatch')
   return prior
  }
- const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0,commitment:'finalized'}])
+ const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:1,commitment:'finalized'}])
  check(tx?.meta&&tx.blockTime,'Waiting for mainnet finality',202)
  check(tx.meta.err===null&&tx.transaction.signatures[0]===signature,'Transaction was unsuccessful.')
  const {accountKeys:keys,instructions:ix}=tx.transaction.message
@@ -293,7 +293,7 @@ async function discover(task:any){
  if(list.length===1000)return {cursor:list[990].signature,detail:'Reading earlier finalized transactions.'}
  const candidates=list.reverse().filter((x:any)=>!x.err&&valid(x.signature,64)).slice(0,6)
  for(const {signature} of candidates){
-  const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',commitment:'finalized',maxSupportedTransactionVersion:0}])
+  const tx=await rpc('getTransaction',[signature,{encoding:'jsonParsed',commitment:'finalized',maxSupportedTransactionVersion:1}])
   const row=creation(tx,mint,signature)
   if(row)return row
  }
