@@ -74,6 +74,32 @@ function header(){
  $$('#tabs .on,#secs .on').forEach(a=>a.setAttribute('aria-current','page'));
  document.title='HostZero'+(view?' · '+(group?.find(x=>x[0]===key)?.[1]||view.slice(0,20)):'');
 }
+async function backup(){
+ const source=async route=>{
+  const r=await fetch('https://api.dexscreener.com/'+route,{signal:AbortSignal.timeout(9000),credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!r.ok)throw Error('Secondary market feed unavailable');
+  return r.json()
+ };
+ const profiles=await source('token-profiles/latest/v1');
+ const keys=[cfg.mint,...profiles.filter(x=>x.chainId==='solana').map(x=>x.tokenAddress)].filter(HZ.mint).slice(0,30);
+ if(!keys.length)return;
+ const pairs=await source('tokens/v1/solana/'+keys.join(','));
+ const list=[];
+ for(const r of pairs.sort((a,b)=>(+b.volume?.h24||0)-(+a.volume?.h24||0))){
+  if(r.chainId!=='solana'||!HZ.mint(r.pairAddress)||!HZ.mint(r.baseToken?.address)||r.quoteToken?.address!=='So11111111111111111111111111111111111111112'||!r.txns?.m5||!(+r.priceUsd>0))continue;
+  const symbol=String(r.baseToken.symbol||'').replace(/[^A-Za-z0-9._-]/g,'').slice(0,14);
+  if(!symbol||/^sir$/i.test(symbol)||list.some(m=>m.symbol===symbol))continue;
+  const image=String(r.info?.imageUrl||'');
+  list.push({pool:r.pairAddress,mint:r.baseToken.address,symbol,price:+r.priceUsd,tx:r.txns,volume:+r.volume.h24,cap:+r.marketCap,fdv:+r.fdv,change:+r.priceChange?.h1||0,image:image.startsWith('https://cdn.dexscreener.com/')?encodeURI(image):'',rows:[],failed:true,checked:Date.now(),secondary:true});
+  if(list.length===7)break
+ }
+ if(list.length){state.index=0;state.list=list;header();update()}
+}
+function poolSummary(m){
+ if(!m?.tx)return banner();
+ return table(['lookback','buys','sells','total'],Object.entries(m.tx).filter(([k])=>/^[hm][0-9]+$/.test(k)).map(([k,v])=>[k.slice(1)+k[0],num(v.buys),num(v.sells),num(v.buys+v.sells)]))+'<p class="d">Rolling pool totals · individual swaps '+(m.failed?'delayed, retrying.':'loading…')+'</p>'
+}
+function poolUrl(m){return m.secondary?'https://dexscreener.com/solana/'+m.pool:'https://www.geckoterminal.com/solana/pools/'+m.pool}
 async function pull(){
  if(state.busy||document.hidden)return;
  state.busy=true;
@@ -93,7 +119,7 @@ async function pull(){
    const markets=Array.from(unique.values()).slice(0,7);
    if(!markets.length)throw Error('No pools available');
    const selected=focused()?.mint;
-   state.list=markets.map(m=>{const previous=state.list.find(x=>x.pool===m.pool);return {...previous,...m,rows:previous?.rows||[]}});
+   state.list=markets.map(m=>{const previous=state.list.find(x=>x.pool===m.pool);return {...previous,...m,secondary:false,checked:previous?.secondary?0:previous?.checked,rows:previous?.rows||[]}});
    state.index=Math.max(0,state.list.findIndex(m=>m.mint===selected));
    state.updated=now;state.error=HZ.mint(cfg.mint)&&!state.list.some(m=>m.mint===cfg.mint)?'Official pool unavailable. Viewing public markets.':'';header();update();
   }
@@ -116,7 +142,10 @@ async function pull(){
     await Promise.all(targets.slice(i,i+2).map(refresh));header();update()
    }
   }
- }catch{state.error='Market feed unavailable. Retrying automatically.';update()}
+ }catch{
+  if(!state.list.length)try{await backup()}catch{}
+  state.error=focused()?.secondary?'DEX Screener · Solana pool totals · individual swaps delayed, retrying.':'Market feed unavailable. Retrying automatically.';update()
+ }
  finally{state.busy=false}
 }
 function drawBars(el,m,small=false){
@@ -128,7 +157,7 @@ function drawBars(el,m,small=false){
   const step=(r-pad)/Math.max(1,bins.length),x=i=>pad+(i+.5)*step,y=v=>top+(high-v+(high===low?span/2:0))*(bottom-top)*.63/span;
   if(!small)for(let i=0;i<=4;i++){const yy=top+(bottom-top)*.63*i/4;line(c,pad,yy,r,yy,'#202020');if(bins.length&&high>low)text(c,usd(high-span*i/4),r+6,yy)}
   if(!bins.length&&m?.tx?.m5){
-   const series=['m5','m15','m30','h1','h24'].filter(k=>m.tx[k]);
+   const series=['m5','m15','m30','h1','h6','h24'].filter(k=>m.tx[k]);
    const width=Math.max(10,w-138),step=Math.min(36,(h-18)/series.length);
    series.forEach((k,i)=>{
     const v=m.tx[k],yy=12+i*step,split=width*v.buys/Math.max(1,v.buys+v.sells);
@@ -170,7 +199,7 @@ function ledgerRows(rows,wide=false){
  return table(wide?['time UTC','wallet','side','coin','SOL','USD price','source']:['time UTC','trade','SOL','USD price','wallet'],rows.map(r=>[tx(r),...(wide?[addr(r.wallet)]:[]),r.buy?'<b>buy</b>':'<em>sell</em>',...(wide?[icon(state.list.find(m=>m.mint===r.market))+r.symbol]:[]),sol(r.sol),usd(r.price),wide?ext('https://solscan.io/tx/'+r.signature,'Solscan'):addr(r.wallet)]))
 }
 function banner(){
- return `<p class="d note">${state.error||'PumpSwap · public markets via '+ext('https://www.geckoterminal.com/solana','GeckoTerminal')+' · latest swaps per pool · UTC'} ${state.list.some(x=>x.failed)?' · partial feed, retrying':''}</p>`
+ return `<p class="d note">${state.error||'PumpSwap · public markets via '+ext('https://www.geckoterminal.com/solana','GeckoTerminal')+' · latest swaps per pool · UTC'} ${!state.error&&state.list.some(x=>x.failed)?' · partial feed, retrying':''}</p>`
 }
 
 function live(draw){
@@ -185,11 +214,11 @@ function live(draw){
  stop.push(()=>{unload();update=()=>{}});update()
 }
 function charts(m){
- return `<div class="chart"><div class="cap">${m?icon(m):''}<b>${m?.symbol||'PumpSwap'}</b><b>${m?usd(m.rows[0]?.price||m.price):''}</b>
- <span class="tf">${periodButtons()}</span><span class="d e hide">● buy volume　<em>●</em> sell volume</span></div>
+ return `<div class="chart"><div class="cap">${m?icon(m):''}<b>${m?.symbol||'Solana'}</b><b>${m?usd(m.rows[0]?.price||m.price):''}</b>
+ <span class="tf">${m?.rows.length?periodButtons():'pool totals'}</span><span class="d e hide">● buys　<em>●</em> sells</span></div>
  <div class="cv"><canvas id="market" aria-label="Execution prices and traded SOL by interval"></canvas></div></div>
- <div class="feed"><div class="cap"><b>${m?.symbol||'Pool'} / SOL</b><span class="d">${m?.cap?'cap $'+compact(m.cap):m?.fdv?'FDV $'+compact(m.fdv):''}</span><span class="e">${m?ext('https://www.geckoterminal.com/solana/pools/'+m.pool,'pool')+' · ':''}${link('trades','worldwide trades')}</span></div>
- <div class="rows">${ledgerRows(m?.rows||[])}${m?.rows?.length?'':banner()}</div></div>`
+ <div class="feed"><div class="cap"><b>${m?.symbol||'Pool'} / SOL</b><span class="d">${m?.cap?'cap $'+compact(m.cap):m?.fdv?'FDV $'+compact(m.fdv):''}</span><span class="e">${m?ext(poolUrl(m),'pool')+' · ':''}${link('trades','worldwide trades')}</span></div>
+ <div class="rows">${m?.rows?.length?ledgerRows(m.rows):poolSummary(m)}</div></div>`
 }
 function mount(m){
  const chart=$('#market');let end;
@@ -205,7 +234,7 @@ function home(){
  const market=focused(),rows=all(),summary=HZ.rollup(rows),metrics=state.record?.metrics;
  page.innerHTML=`<div class="home terminal">
  <header><div><div class="big inf1"><em>One wallet.</em> How far can it spread?</div>
- <div class="inf2 d">public wallets: <b>${rows.length?num(summary.wallets.length):'—'}</b> · swaps: <b>${rows.length?num(rows.length):'—'}</b> · pools: <b>${state.list.length||'—'}</b></div>
+ <div class="inf2 d">public wallets: <b>${rows.length?num(summary.wallets.length):'—'}</b> · swaps: <b>${rows.length?num(rows.length):'—'}</b> · pools reporting: <b>${state.list.filter(m=>m.rows.length).length}/${state.list.length||'—'}</b></div>
  <p class="d">HostZero follows a token from its first wallet to the next. Who just received it, who bought more, and who brought someone else in? ${link('how','How it works')}</p></div>
  <div class="price"><span>confirmed hosts　${link('holders','details')}</span><b>${esc(metrics?.hosts??'—')}</b><span>creator rewards</span><b>${esc(metrics?.rewardsSol??'—')} SOL</b><span>distribution cost　${link('docs/money','rules')}</span><b>${esc(metrics?.costSol??'—')} SOL</b></div></header>
  ${charts(market)}
@@ -217,7 +246,7 @@ function home(){
  const r=m.rows,stats=HZ.rollup(r),w=stats.wallets.length,last=r[0];
  const across=new Set(summary.wallets.filter(a=>a.markets.size>1).map(a=>a.wallet));
  const signals=['net '+sol(stats.buys-stats.sells)+' SOL',stats.wallets.filter(a=>a.buys>1).length+' repeat',w+' wallets',r.length?num(60000*r.length/Math.max(1000,last.time-r.at(-1).time))+'/min':'—',stats.wallets.filter(a=>across.has(a.wallet)).length+' shared',sol(stats.buys)+' SOL',sol(stats.sells)+' SOL'];
- return `<div class="win ${i===state.index?'focus':''}"><div class="h">${link('HZ.'+(i+1),'HZ.'+(i+1))} <span class="cut1">${channels[i+1]}</span><em>${w?signals[i]:'PumpSwap'}</em></div>
+ return `<div class="win ${i===state.index?'focus':''}"><div class="h">${link('HZ.'+(i+1),'HZ.'+(i+1))} <span class="cut1">${channels[i+1]}</span><em>${w?signals[i]:m.secondary?'DEX Screener':'PumpSwap'}</em></div>
  <button class="poolpick" data-pool="${i}" aria-label="Chart ${m.symbol}" aria-pressed="${i===state.index}"><span class="str">${icon(m)}<b>${m.symbol}</b>　${m.failed?'pool totals':!m.checked?'reading…':num(r.length)+' swaps'} <span>${num(m.change)}% 1h</span></span>
  <canvas aria-label="${m.symbol} price and order flow"></canvas>
  <span class="str">${last?`<span class="y">${short(last.wallet)}</span> ${last.buy?'bought':'sold'} ${sol(last.sol)} SOL <span>${time(last.time)}</span>`:m.failed?'Trade feed delayed · retrying':'Waiting for swaps'}</span></button>
@@ -229,7 +258,7 @@ function home(){
 const sol=x=>Number(x.toPrecision(4)).toString();
 function trades(){
  const rows=all();
- page.innerHTML=`<div class="arch"><div class="big"><em>${num(rows.length)} swaps</em> on PumpSwap</div>${banner()}
+ page.innerHTML=`<div class="arch"><div class="big"><em>${num(rows.length)} swaps</em> on Solana</div>${banner()}
  <div class="actions"><input id="query" type="search" placeholder="wallet, ticker, mint or signature" aria-label="search trades"><select id="side" aria-label="side"><option>all</option><option>buy</option><option>sell</option></select><button id="export">export JSON</button><span id="count"></span></div><div id="ledger"></div></div>`;
  const run=()=>{const q=$('#query').value.toLowerCase(),f=$('#side').value;const found=rows.filter(r=>(f==='all'||(r.buy?'buy':'sell')===f)&&[r.wallet,r.symbol,r.market,r.signature].some(v=>v.toLowerCase().includes(q)));$('#count').textContent=found.length+' matches';$('#ledger').innerHTML=ledgerRows(found,true);$('#export').onclick=()=>download('HostZero-swaps',found)};
  $('#query').value=filters.query;$('#side').value=filters.side;
@@ -241,7 +270,7 @@ function agent(i){
  const m=state.list[i-1];if(!m){page.innerHTML='<p>Reading public pool activity…</p>'+banner();return}
  const rows=m.rows,{wallets,buys,sells}=HZ.rollup(rows);
  page.innerHTML=`<div class="home terminal"><header><div><div class="big">${icon(m)} <em>HZ.${i}</em> · ${m.symbol} / SOL</div>
- <p>${addr(m.mint)}　${ext('https://www.geckoterminal.com/solana/pools/'+m.pool,'pool details')} · ${link('training','compare markets')}</p>
+ <p>${addr(m.mint)}　${ext(poolUrl(m),'pool details')} · ${link('training','compare markets')}</p>
  <p class="d">${num(wallets.length)} observed wallets · ${wallets.filter(w=>w.buys>1).length} repeat buyers · ${num(buys)} SOL bought · ${num(sells)} SOL sold</p></div>
  <div class="price"><span>24h volume</span><b>$${compact(m.volume)}</b><span>1h change</span><b>${num(m.change)}%</b></div></header>
  ${charts(m)}</div><h2>Wallet activity · latest pool sample</h2>
