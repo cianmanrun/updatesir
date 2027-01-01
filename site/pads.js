@@ -47,6 +47,8 @@
     for (const [k, y] of OPEN) if (k !== id && !y.L.shown && (OPEN.size > 3 || performance.now() - y.used > 90e3)) { y.L.end(); OPEN.delete(k); } return x; };
   const show = (id) => { for (const [k, x] of OPEN) { const yes = k === id; if (x.L.shown !== yes) { x.L.shown = yes; x.L.rest(!yes); if (!yes) x.used = performance.now(); } } };
   setInterval(() => { for (const [k, x] of OPEN) if (!x.L.shown && performance.now() - x.used > 90e3) { x.L.end(); OPEN.delete(k); } }, 15e3);
+  // a coin is asked for before the click: when the pointer rests on its link for a moment, or a finger touches it
+  { let t = 0; const want = (e) => { const m = /^#\/pad\/([^/?]+)/.exec(e.target?.closest?.('a[href^="#/pad/"]')?.getAttribute('href') || ''); let k = ''; try { k = m ? decodeURIComponent(m[1]) : ''; } catch { /* not ours */ } return /^[1-9A-Za-z]{6,44}$/.test(k) && !OPEN.has(k) ? k : null; }, soon = (e, ms) => { clearTimeout(t); const k = want(e); if (k) t = setTimeout(() => { if (!OPEN.has(k)) LV.early?.(k); }, ms); }; addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') soon(e, 60); }, { passive: true }); addEventListener('pointerdown', (e) => soon(e, 0), { passive: true }); }
   const camp = (x) => x.L.job?.kind === 'campaign', left = (x) => Math.max(0, (x.L.job?.goal || 0) - (x.L.count.infected || 0));
   // the line at the top, and the one under the headline
   const said = (x, clock) => { const L = x.L, s = L.S.now, go = L.t0 === null ? '' : clock(s) + (camp(x) ? ' since it began' : ' after launch'); return go; };
