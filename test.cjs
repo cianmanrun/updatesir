@@ -29,7 +29,10 @@ test('document links, unconfigured contract and local assets',()=>{
  const markup=fs.readFileSync('index.html','utf8');
  const js=fs.readFileSync('app.js','utf8');
  const docs=vm.runInNewContext(fs.readFileSync('guide.js','utf8')+'\nguide');
- for(const [,file] of markup.matchAll(/(?:src|href)="([^"?]+)/g))if(!file.startsWith('#'))assert.ok(fs.existsSync(file),file);
+ for(const [,file] of markup.matchAll(/(?:src|href)="([^"?]+)/g))if(!file.startsWith('#')){
+  if(file.startsWith('https://'))assert.equal(file,'https://'+fs.readFileSync('CNAME','utf8').trim()+'/');
+  else assert.ok(fs.existsSync(file),file);
+ }
  for(const [,group,slug] of js.matchAll(/link\('(docs|terms|privacy)\/([\w-]+)'/g))assert.ok(docs[group].some(x=>x[0]===slug),slug);
  assert.ok(markup.includes('X: <b>TBA')&&markup.includes('CA: <b>TBA'));
 });
@@ -87,3 +90,19 @@ test('UTC chart windows preserve gaps and never invent empty bars',()=>{
  assert.deepEqual(bars,[{t:5000,c:1},{t:10000},{t:15000,c:3}]);
  assert.equal(H.windowed([{t:35000,n:1}],5000,18,61000).filter(b=>b.n).length,1)
 });
+
+test('public link cards use the GUEST banner on the Pages custom domain',()=>{
+ const page=fs.readFileSync('index.html','utf8').split('</head>')[0]
+ const origin='https://'+fs.readFileSync('CNAME','utf8').trim()
+ const field=name=>page.match(new RegExp('<meta (?:property|name)="'+name+'" content="([^"]+)"'))?.[1]
+ assert.equal(field('twitter:card'),'summary_large_image')
+ assert.equal(field('og:url'),origin+'/')
+ assert.equal(field('twitter:image'),field('og:image'))
+ const img=new URL(field('og:image'))
+ assert.equal(img.origin,origin)
+ const png=fs.readFileSync('.'+img.pathname)
+ assert.equal(png.readUInt32BE(16),1200)
+ assert.equal(png.readUInt32BE(20),600)
+ assert.ok(png.length<5e6)
+ assert.equal(field('twitter:image:alt'),field('og:image:alt'))
+})

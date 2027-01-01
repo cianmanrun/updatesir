@@ -160,3 +160,11 @@ test('external campaign requires its own one-token operator receipt and an activ
  assert.equal((await call({action:'operator',report:fake,proof:sig(30)})).status,403)
 });
 
+
+test('custom domain can call the API without accepting lookalike origins',async()=>{
+ const preflight=origin=>handler(new Request('https://example.invalid',{method:'OPTIONS',headers:{origin}}))
+ const allowed='https://guestinside.xyz'
+ const denied=allowed+'.invalid'
+ assert.equal((await preflight(allowed)).headers.get('access-control-allow-origin'),allowed)
+ assert.notEqual((await preflight(denied)).headers.get('access-control-allow-origin'),denied)
+})

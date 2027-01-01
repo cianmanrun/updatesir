@@ -1,6 +1,6 @@
 import bs58 from "npm:bs58@6.0.0"
 const base=Deno.env.get("SUPABASE_URL")!, key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-const origins=['https://cianmanrun.github.io','https://iamhostzero.run','http://127.0.0.1:46833','http://localhost:8080','http://127.0.0.1:8080']
+const origins=['https://cianmanrun.github.io','https://iamhostzero.run','https://guestinside.xyz','http://127.0.0.1:46833','http://localhost:8080','http://127.0.0.1:8080']
 const pub=base+'/storage/v1/object/public/hostzero-art/'
 const project='HostZero', encoder=new TextEncoder()
 const pump='6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P'
